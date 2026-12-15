@@ -401,3 +401,60 @@ body[data-theme="dark"] input[type="date"] { color-scheme: dark; }
 @media (orientation: portrait) {
   .add-grid { grid-template-columns: 1fr; }
 }
+
+/* ---------- tasks ---------- */
+.tasks-section { display: flex; flex-direction: column; min-height: 0; max-height: 52%; flex-shrink: 1; }
+.tasks-head { display: flex; justify-content: space-between; align-items: center; margin-bottom: 0.45rem; }
+.tasks-head h2 { margin-bottom: 0; }
+.mini-btn { font-size: 0.8rem; padding: 0.15rem 0.7rem; }
+.task-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 0.3rem; overflow: hidden; min-height: 0; }
+.task {
+  display: flex;
+  align-items: center;
+  gap: 0.6rem;
+  font-size: 1.02rem;
+  line-height: 1.25;
+  padding: 0.2rem 0.1rem;
+  border-radius: 0.4rem;
+  cursor: pointer;
+  flex-shrink: 0;
+}
+.task:active { background: var(--panel-2); }
+.task .tick {
+  flex-shrink: 0;
+  width: 1.45rem;
+  height: 1.45rem;
+  border: 2px solid var(--muted);
+  border-radius: 0.4rem;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 1rem;
+  font-weight: 700;
+  color: #fff;
+}
+.task.done .tick { background: var(--p); border-color: var(--p); }
+.task .ttl { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.task.done .ttl { color: var(--muted); text-decoration: line-through; text-decoration-thickness: 1px; }
+.task .tmeta { font-size: 0.78rem; color: var(--muted); white-space: nowrap; }
+.task .tmeta.overdue { color: #ff8a7a; }
+.task .tmeta.who { font-weight: 600; }
+.task-note { color: var(--muted); font-size: 0.9rem; font-style: italic; }
+
+dialog.small-dialog, dialog#task-dialog {
+  border: 1px solid var(--line);
+  border-radius: 1rem;
+  background: var(--panel);
+  color: var(--text);
+  box-shadow: 0 20px 60px rgba(0, 0, 0, 0.5);
+}
+dialog.small-dialog { width: min(34rem, 90vw); padding: 1.4rem; text-align: center; }
+dialog#task-dialog { width: min(60rem, 94vw); padding: 1.1rem 1.3rem 1rem; }
+dialog.small-dialog::backdrop, dialog#task-dialog::backdrop { background: rgba(0, 0, 0, 0.55); }
+dialog.small-dialog h2 { font-size: 1.4rem; line-height: 1.3; margin-bottom: 1.1rem; }
+#task-dialog .field { margin-bottom: 0.8rem; }
+.who-buttons { display: flex; flex-direction: column; gap: 0.7rem; margin-bottom: 0.9rem; }
+button.big { font-size: 1.4rem; padding: 0.8rem 1rem; border-radius: 0.8rem; font-weight: 600; }
+button.person { background: var(--p); border-color: var(--p); color: #fff; }
+.cancel-wide { width: 100%; font-size: 1.05rem; padding: 0.55rem; }
+.toast.bad { border-color: #ff8a7a; }

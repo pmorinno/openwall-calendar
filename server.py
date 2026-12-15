@@ -23,7 +23,10 @@ import urllib.parse
 import urllib.request
 from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 
-from google_calendar import GoogleCalendar, GoogleError, NeedsSignIn, build_event
+import datetime
+import re
+
+from google_calendar import GoogleCalendar, GoogleError, NeedsSignIn, TasksOff, build_event
 
 ROOT = os.path.dirname(os.path.abspath(__file__))
 WEB_DIR = os.path.join(ROOT, "web")
@@ -194,6 +197,85 @@ def load_weather(cfg):
 GOOGLE = GoogleCalendar(ROOT, _ssl_context)
 
 
+# ---------- Google Tasks ----------
+# Who finished a task is written as the last line of the task's notes, so it
+# shows on phones too and survives restarts:  "✓ Done by Kelsey"
+DONE_LINE = re.compile(r"^\u2713 Done by (.+)$")
+TASK_ID = re.compile(r"^[A-Za-z0-9_\-]{1,200}$")
+TASKS_FETCH_SECONDS = 60
+_tasks_state = {"at": 0, "data": None, "list_ids": {}}
+
+
+def split_notes(notes):
+    done_by, kept = None, []
+    for line in (notes or "").split("\n"):
+        m = DONE_LINE.match(line.strip())
+        if m:
+            done_by = m.group(1).strip()
+        else:
+            kept.append(line)
+    return "\n".join(kept).rstrip(), done_by
+
+
+def simple_task(t):
+    notes, done_by = split_notes(t.get("notes"))
+    done = t.get("status") == "completed"
+    return {
+        "id": t["id"],
+        "title": t.get("title", "").strip(),
+        "notes": notes,
+        "due": (t.get("due") or "")[:10] or None,  # Google keeps only the date
+        "done": done,
+        "completed": t.get("completed") if done else None,
+        "doneBy": done_by if done else None,
+    }
+
+
+def task_list_id(cfg):
+    name = (cfg.get("tasks") or {}).get("list") or "@default"
+    ids = _tasks_state["list_ids"]
+    if name not in ids:
+        ids[name] = GOOGLE.find_task_list(cfg, name)
+    return ids[name]
+
+
+def load_tasks(cfg, force=False):
+    tcfg = cfg.get("tasks")
+    if not tcfg:
+        return {"enabled": False}
+    base = {"enabled": True, "list": tcfg.get("list") or "My Tasks"}
+    g = GOOGLE.status(cfg)
+    if not g["signedIn"]:
+        return dict(base, needs="Connect Google to show tasks")
+    if not g["tasks"]:
+        return dict(base, needs="Reconnect Google and allow Tasks to show tasks here")
+    now = time.time()
+    with _lock:
+        cached = _tasks_state["data"]
+        fresh = cached is not None and now - _tasks_state["at"] < TASKS_FETCH_SECONDS
+    if fresh and not force:
+        return dict(base, tasks=cached, status="ok")
+    since = (datetime.datetime.now(datetime.timezone.utc) - datetime.timedelta(days=2)).strftime("%Y-%m-%dT%H:%M:%S.000Z")
+    try:
+        tasks = [simple_task(t) for t in GOOGLE.list_tasks(cfg, task_list_id(cfg), since)]
+    except TasksOff as exc:
+        return dict(base, needs=str(exc))
+    except NeedsSignIn as exc:
+        return dict(base, needs=str(exc))
+    except Exception as exc:  # offline: keep showing what we had
+        if cached is not None:
+            return dict(base, tasks=cached, status="stale: offline (%s)" % exc)
+        return dict(base, needs="Can't reach Google Tasks right now")
+    with _lock:
+        _tasks_state["data"], _tasks_state["at"] = tasks, now
+    return dict(base, tasks=tasks, status="ok")
+
+
+def forget_tasks():
+    with _lock:
+        _tasks_state["at"] = 0
+
+
 def _valid_day(value):
     import re
     return bool(re.fullmatch(r"\d{4}-\d{2}-\d{2}", value or ""))
@@ -247,6 +329,10 @@ class Handler(SimpleHTTPRequestHandler):
             ]
             safe["weatherEnabled"] = bool((cfg.get("weather") or {}).get("enabled"))
             safe["google"] = GOOGLE.status(cfg)
+            safe.pop("tasks", None)
+            safe["tasksEnabled"] = bool(cfg.get("tasks"))
+            safe["people"] = [{"name": str(p.get("name", ""))[:40], "color": p.get("color", "#5b9cff")}
+                              for p in cfg.get("people", []) if p.get("name")]
             return self._json(safe)
         if path == "/api/calendars":
             cfg = load_config()
@@ -282,6 +368,8 @@ class Handler(SimpleHTTPRequestHandler):
                     "events": events,
                 })
             return self._json({"calendars": out, "fetchedAt": time.time(), "google": GOOGLE.status(cfg)})
+        if path == "/api/tasks":
+            return self._json(load_tasks(load_config()))
         if path == "/api/weather":
             try:
                 return self._json(load_weather(load_config()) or {"status": "disabled"})
@@ -343,12 +431,23 @@ class Handler(SimpleHTTPRequestHandler):
             return False
         return True
 
+    def _read_json(self):
+        length = int(self.headers.get("Content-Length") or 0)
+        if length <= 0 or length > 20000:
+            raise ValueError("Bad request size")
+        data = json.loads(self.rfile.read(length).decode("utf-8"))
+        if not isinstance(data, dict):
+            raise ValueError("Bad request")
+        return data
+
     def do_POST(self):
         path = urllib.parse.urlparse(self.path).path
-        if path != "/api/events":
+        if path not in ("/api/events", "/api/tasks", "/api/tasks/done"):
             return self._json({"error": "Not found"}, 404)
         if not self._request_is_ours():
             return self._json({"error": "Request refused"}, 403)
+        if path.startswith("/api/tasks"):
+            return self._post_task(path)
         try:
             length = int(self.headers.get("Content-Length") or 0)
             if length <= 0 or length > 20000:
@@ -372,6 +471,55 @@ class Handler(SimpleHTTPRequestHandler):
         forget_google(cal_id)
         sys.stderr.write("Added event %r to %s\n" % (body.get("summary"), cals[idx].get("name")))
         return self._json({"ok": True, "id": created.get("id"), "link": created.get("htmlLink")})
+
+    def _post_task(self, path):
+        try:
+            payload = self._read_json()
+            cfg = load_config()
+            if not cfg.get("tasks"):
+                raise ValueError("Tasks aren't turned on in config.json.")
+            people = [p.get("name") for p in cfg.get("people", []) if p.get("name")]
+            if path == "/api/tasks":
+                title = str(payload.get("title") or "").strip()
+                if not title:
+                    raise ValueError("Please give the task a name.")
+                body = {"title": title[:300]}
+                due = payload.get("due")
+                if due:
+                    if not _valid_day(due):
+                        raise ValueError("Please pick a day.")
+                    body["due"] = due + "T00:00:00.000Z"
+            else:
+                task_id = str(payload.get("id") or "")
+                if not TASK_ID.match(task_id):
+                    raise ValueError("Unknown task.")
+                person = payload.get("person")
+                undo = bool(payload.get("undo"))
+                if not undo and people and person not in people:
+                    raise ValueError("Pick who did it.")
+        except (ValueError, ConfigError) as exc:
+            return self._json({"error": str(exc)}, 400)
+        try:
+            list_id = task_list_id(cfg)
+            if path == "/api/tasks":
+                created = GOOGLE.insert_task(cfg, list_id, body)
+                result = simple_task(created)
+            else:
+                current = GOOGLE.get_task(cfg, list_id, task_id)
+                notes, _ = split_notes(current.get("notes"))  # keep their notes, drop the old marker
+                if undo:
+                    change = {"status": "needsAction", "completed": None, "notes": notes}
+                else:
+                    marker = "\u2713 Done by %s" % person if person else ""
+                    change = {"status": "completed",
+                              "notes": (notes + "\n" + marker).strip("\n") if marker else notes}
+                result = simple_task(GOOGLE.patch_task(cfg, list_id, task_id, change))
+        except NeedsSignIn as exc:
+            return self._json({"error": str(exc), "needsSignIn": True}, 401)
+        except (GoogleError, OSError) as exc:
+            return self._json({"error": "Couldn't update Google Tasks: %s" % exc}, 502)
+        forget_tasks()
+        return self._json({"ok": True, "task": result})
 
 
 def main():

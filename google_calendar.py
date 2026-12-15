@@ -26,9 +26,13 @@ import urllib.request
 AUTH_URL = os.environ.get("OPENWALL_GOOGLE_AUTH_URL", "https://accounts.google.com/o/oauth2/v2/auth")
 TOKEN_URL = os.environ.get("OPENWALL_GOOGLE_TOKEN_URL", "https://oauth2.googleapis.com/token")
 API_URL = os.environ.get("OPENWALL_GOOGLE_API_URL", "https://www.googleapis.com/calendar/v3")
+TASKS_URL = os.environ.get("OPENWALL_GOOGLE_TASKS_URL", "https://tasks.googleapis.com/tasks/v1")
 
-# Read and create events. Nothing else (no email, contacts or calendar settings).
+# Read and create calendar events, and read and update Google Tasks. Nothing
+# else (no email, contacts or calendar settings). Tasks is optional: if it isn't
+# granted, the calendar still works.
 SCOPE = "https://www.googleapis.com/auth/calendar.events"
+TASKS_SCOPE = "https://www.googleapis.com/auth/tasks"
 
 
 class GoogleError(Exception):
@@ -37,6 +41,10 @@ class GoogleError(Exception):
 
 class NeedsSignIn(GoogleError):
     pass
+
+
+class TasksOff(GoogleError):
+    """Tasks can't be used yet (API not turned on, or permission not granted)."""
 
 
 class GoogleCalendar:
@@ -62,21 +70,26 @@ class GoogleCalendar:
                 return info["client_id"], info["client_secret"]
         return None
 
-    def _refresh_token(self):
+    def _token_file(self):
         try:
             with open(self.token_path, "r", encoding="utf-8") as f:
-                return json.load(f).get("refresh_token")
+                return json.load(f)
         except (OSError, ValueError):
-            return None
+            return {}
+
+    def _refresh_token(self):
+        return self._token_file().get("refresh_token")
 
     def status(self, cfg):
         try:
             configured = self.client(cfg) is not None
         except (OSError, ValueError):
             configured = False
+        signed_in = configured and bool(self._refresh_token()) and self.problem is None
         return {
             "configured": configured,
-            "signedIn": configured and bool(self._refresh_token()) and self.problem is None,
+            "signedIn": signed_in,
+            "tasks": signed_in and TASKS_SCOPE in self._token_file().get("scope", "").split(),
             "problem": self.problem,
         }
 
@@ -96,7 +109,7 @@ class GoogleCalendar:
             "client_id": client[0],
             "redirect_uri": redirect_uri,
             "response_type": "code",
-            "scope": SCOPE,
+            "scope": SCOPE + " " + TASKS_SCOPE,
             "access_type": "offline",
             "prompt": "consent",  # always hand back a refresh token
             "state": state,
@@ -122,7 +135,7 @@ class GoogleCalendar:
         if not tok.get("refresh_token"):
             raise GoogleError("Google didn't return a long-lived token. Remove the app's access at "
                               "myaccount.google.com/permissions and sign in again.")
-        if SCOPE not in tok.get("scope", SCOPE).split():
+        if SCOPE not in tok.get("scope", SCOPE).split():  # Tasks is optional, the calendar isn't
             raise GoogleError("Calendar permission wasn't granted. Sign in again and tick the calendar box.")
         with open(self.token_path, "w", encoding="utf-8") as f:
             json.dump({"refresh_token": tok["refresh_token"], "scope": tok.get("scope", SCOPE),
@@ -181,10 +194,77 @@ class GoogleCalendar:
     def insert_event(self, cfg, calendar_id, body):
         return self._api("POST", "/calendars/%s/events" % urllib.parse.quote(calendar_id, safe=""), cfg, body)
 
-    def _api(self, method, path, cfg, body=None, retry=True):
+    # ---------- Google Tasks ----------
+    def find_task_list(self, cfg, wanted):
+        """Turn a list name from config.json (or "@default" for My Tasks) into Google's list id."""
+        if not wanted or wanted == "@default":
+            return "@default"
+        page = None
+        for _ in range(10):
+            q = {"maxResults": "100"}
+            if page:
+                q["pageToken"] = page
+            data = self._tasks("GET", "/users/@me/lists?" + urllib.parse.urlencode(q), cfg)
+            for item in data.get("items", []):
+                if item.get("title", "").strip().lower() == wanted.strip().lower() or item.get("id") == wanted:
+                    return item["id"]
+            page = data.get("nextPageToken")
+            if not page:
+                break
+        raise GoogleError("There's no Google Tasks list called %r. Check \"tasks\" → \"list\" in config.json." % wanted)
+
+    def list_tasks(self, cfg, list_id, completed_since):
+        """Open tasks, plus tasks finished since `completed_since` (RFC 3339)."""
+        out = []
+        # Two passes: the docs don't say whether completedMin also drops open tasks.
+        for extra in ({"showCompleted": "false"},
+                      {"showCompleted": "true", "showHidden": "true", "completedMin": completed_since}):
+            page = None
+            for _ in range(20):
+                q = dict(extra, maxResults="100")
+                if page:
+                    q["pageToken"] = page
+                data = self._tasks("GET", "/lists/%s/tasks?%s" % (
+                    urllib.parse.quote(list_id, safe="@"), urllib.parse.urlencode(q)), cfg)
+                for t in data.get("items", []):
+                    if t.get("deleted") or not (t.get("title") or "").strip():
+                        continue
+                    if extra["showCompleted"] == "true" and t.get("status") != "completed":
+                        continue
+                    out.append(t)
+                page = data.get("nextPageToken")
+                if not page:
+                    break
+        return out
+
+    def get_task(self, cfg, list_id, task_id):
+        return self._tasks("GET", "/lists/%s/tasks/%s" % (urllib.parse.quote(list_id, safe="@"),
+                                                          urllib.parse.quote(task_id, safe="")), cfg)
+
+    def patch_task(self, cfg, list_id, task_id, body):
+        return self._tasks("PATCH", "/lists/%s/tasks/%s" % (urllib.parse.quote(list_id, safe="@"),
+                                                            urllib.parse.quote(task_id, safe="")), cfg, body)
+
+    def insert_task(self, cfg, list_id, body):
+        return self._tasks("POST", "/lists/%s/tasks" % urllib.parse.quote(list_id, safe="@"), cfg, body)
+
+    def _tasks(self, method, path, cfg, body=None):
+        try:
+            return self._api(method, path, cfg, body, base=TASKS_URL)
+        except TasksOff:
+            raise
+        except GoogleError as exc:
+            text = str(exc)
+            if "has not been used" in text or "is disabled" in text or "SERVICE_DISABLED" in text:
+                raise TasksOff("Turn on the Google Tasks API in Google's console (see README), then wait a few minutes.")
+            if "insufficient" in text.lower() or "scope" in text.lower():
+                raise TasksOff("Tasks permission wasn't granted: reconnect Google and tick the Tasks box.")
+            raise
+
+    def _api(self, method, path, cfg, body=None, retry=True, base=None):
         token = self.access_token(cfg)
         data = json.dumps(body).encode() if body is not None else None
-        req = urllib.request.Request(API_URL + path, data=data, method=method, headers={
+        req = urllib.request.Request((base or API_URL) + path, data=data, method=method, headers={
             "Authorization": "Bearer " + token,
             "Content-Type": "application/json",
             "User-Agent": "OpenWallCalendar/1.0",
@@ -197,7 +277,11 @@ class GoogleCalendar:
             if exc.code == 401 and retry:  # access token revoked early: refresh once
                 with self._lock:
                     self._access = None
-                return self._api(method, path, cfg, body, retry=False)
+                return self._api(method, path, cfg, body, retry=False, base=base)
+            if base == TASKS_URL:
+                if exc.code == 404:
+                    raise GoogleError("That task no longer exists. It may have been deleted on a phone.")
+                raise GoogleError("Google Tasks error %d: %s" % (exc.code, detail))
             if exc.code == 404:
                 raise GoogleError("Google can't find that calendar. Check its googleCalendarId in config.json.")
             if exc.code == 403:

@@ -26,6 +26,13 @@
         <h2>Tomorrow</h2>
         <ul id="list-tomorrow" class="agenda-list"></ul>
       </section>
+      <section id="tasks-section" class="tasks-section" hidden>
+        <div class="tasks-head">
+          <h2 id="tasks-title">Tasks</h2>
+          <button id="btn-add-task" class="mini-btn" hidden>+ Add</button>
+        </div>
+        <ul id="task-list" class="task-list"></ul>
+      </section>
       <section class="grow">
         <h2>Coming up</h2>
         <ul id="list-upcoming" class="agenda-list compact"></ul>
@@ -102,6 +109,37 @@
       </div>
     </form>
     <div id="osk" class="osk" hidden></div>
+  </dialog>
+
+  <dialog id="who-dialog" class="small-dialog" aria-labelledby="who-question">
+    <h2 id="who-question">Who did it?</h2>
+    <div id="who-buttons" class="who-buttons"></div>
+    <button type="button" id="who-cancel" class="cancel-wide">Cancel</button>
+  </dialog>
+
+  <dialog id="task-dialog" aria-labelledby="task-heading">
+    <form id="task-form" autocomplete="off" novalidate>
+      <div class="add-head">
+        <h2 id="task-heading">Add task</h2>
+        <div class="add-actions">
+          <button type="button" id="t-cancel">Cancel</button>
+          <button type="submit" id="t-save" class="primary">Save</button>
+        </div>
+      </div>
+      <label class="field">Task
+        <input id="t-title" type="text" maxlength="300" placeholder="e.g. Feed the dog" required>
+      </label>
+      <div class="field">When
+        <div class="date-row">
+          <button type="button" data-due="today">Today</button>
+          <button type="button" data-due="tomorrow">Tomorrow</button>
+          <button type="button" data-due="week">This week</button>
+          <button type="button" data-due="none">No date</button>
+        </div>
+      </div>
+      <p id="t-error" class="f-error" role="alert"></p>
+    </form>
+    <div id="t-osk" class="osk"></div>
   </dialog>
 
   <div id="toast" class="toast" role="status"></div>

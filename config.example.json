@@ -20,6 +20,19 @@
       "googleCalendarId": "primary"
     }
   ],
+  "people": [
+    {
+      "name": "Person 1",
+      "color": "#e86a92"
+    },
+    {
+      "name": "Person 2",
+      "color": "#5b9cff"
+    }
+  ],
+  "tasks": {
+    "list": "My Tasks"
+  },
   "display": {
     "defaultView": "month",
     "rotateViews": false,

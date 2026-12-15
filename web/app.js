@@ -4,6 +4,7 @@
 
 import ICAL from "./vendor/ical.min.js";
 import { setupAddEvent, addEventOpen, openAddEvent } from "./add-event.js";
+import { setupTasks, loadTasks, renderTasks } from "./tasks.js";
 
 const DAY = 86400000;
 const $ = (sel) => document.querySelector(sel);
@@ -324,6 +325,7 @@ function renderSidebar() {
     up += `<li class="sep"><span class="day-sep">${day.toLocaleDateString([], { weekday: "long", month: "short", day: "numeric" })}</span></li>` + agendaItems(evs, now, { compact: true });
   }
   $("#list-upcoming").innerHTML = up || `<li><span class="empty">Nothing else this week</span></li>`;
+  renderTasks();
 }
 
 function renderFooter() {
@@ -386,6 +388,7 @@ function tick() {
     state.anchor = state.today;
     applyTheme();
     loadCalendars();
+    loadTasks();
     loadWeather();
   } else if (now.getSeconds() === 0) {
     applyTheme();
@@ -432,7 +435,7 @@ function wireControls() {
     else if (e.key === "m") { state.view = "month"; render(); }
     else if (e.key === "w") { state.view = "week"; render(); }
     else if (e.key === "s") { state.view = "agenda"; render(); }
-    else if (e.key === "r") loadCalendars();
+    else if (e.key === "r") { loadCalendars(); loadTasks(); }
   });
   // Tap a day (month or week view) to add an event on it.
   const canAdd = state.config.calendars.some((c) => c.writable);
@@ -477,7 +480,9 @@ export function showToast(text, kind = "") {
 
 async function main() {
   await loadConfig();
-  setupAddEvent({ state, reload: loadCalendars, toast: showToast, helpers: { addDays, startOfDay, ymd, sameDay } });
+  const helpers = { addDays, startOfDay, ymd, sameDay, startOfWeek };
+  setupAddEvent({ state, reload: loadCalendars, toast: showToast, helpers });
+  setupTasks({ state, toast: showToast, helpers });
   wireControls();
   if (new URLSearchParams(location.search).has("connected")) {
     history.replaceState(null, "", "/");
@@ -487,7 +492,9 @@ async function main() {
   state.reloadAt = nextReloadAt(state.config.display?.nightlyReload);
   setInterval(tick, 1000);
   await loadCalendars();
+  loadTasks();
   loadWeather();
+  setInterval(loadTasks, 2 * 60000);
   const mins = Math.max(2, state.config.display?.refreshMinutes || 10);
   setInterval(loadCalendars, mins * 60000);
   setInterval(loadWeather, 30 * 60000);

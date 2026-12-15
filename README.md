@@ -4,6 +4,7 @@ A free, open-source wall calendar for any TV or monitor, built as an alternative
 
 - **Views:** month, week and a two-week schedule. A sidebar shows today, tomorrow and what's coming up.
 - **Calendars:** repeating events, moved and cancelled occurrences, all-day and multi-day events, and time zones are all handled.
+- **Tasks with colored check-offs:** shows today's and this week's Google Tasks. Tap one, pick who did it, and it's checked off in that person's color (see "Tasks").
 - **Add events from the wall:** tap **+ Add event** (or tap a day) and type with the big on-screen keyboard. Events save to Google Calendar, so they appear on everyone's phones within seconds. This needs a one-time Google setup (see "Adding events from the wall").
 - **Weather:** optional, free, no API key (from Open-Meteo).
 - **Offline:** if the internet drops, it keeps showing the last calendar it downloaded.
@@ -66,7 +67,7 @@ Changes made on your phone show up on the wall within about 10 minutes. Google i
 
 ## Adding events from the wall (Google Calendar)
 
-This is a one-time setup, about 15 minutes. It's free: you're making your own private "app" in Google's developer console that only your family uses. No one else's servers are involved, and it only asks Google for permission to see and add calendar events.
+This is a one-time setup, about 15 minutes. It's free: you're making your own private "app" in Google's developer console that only your family uses. No one else's servers are involved, and it only asks Google for permission to see and add calendar events and tasks.
 
 > These steps follow Google's own setup guides. Google renames menus now and then, so if something is labelled differently, look for the closest match.
 
@@ -74,7 +75,7 @@ This is a one-time setup, about 15 minutes. It's free: you're making your own pr
 
 1. Go to [console.cloud.google.com](https://console.cloud.google.com) and sign in with the Google account whose calendars you want on the wall.
 2. Click the project picker at the top, then **New project**. Name it something like "Family Calendar" and click **Create**. Make sure it's selected.
-3. Turn on the Calendar API: in the search bar, type **Google Calendar API**, open it, and click **Enable**.
+3. Turn on the Calendar API: in the search bar, type **Google Calendar API**, open it, and click **Enable**. Then do the same for **Google Tasks API** (needed for the Tasks section).
 4. Set up the sign-in screen: open the menu (☰), then **Google Auth platform**, then **Branding** (or **Get started**). In older layouts this is called "OAuth consent screen".
    - App name: "Family Calendar". Support email: your email.
    - If it asks for a homepage and privacy policy, you can use this project's free GitHub pages: homepage `https://github.com/pmorinno/openwall-calendar` and privacy policy `https://github.com/pmorinno/openwall-calendar/blob/main/PRIVACY.md`. If you've made your own copy of the project, use your copy's addresses.
@@ -117,6 +118,34 @@ Sign-in has to happen in a browser on the same computer that's running the calen
 
 If the footer ever says **"reconnect Google"**, sign in again: plug a keyboard into the Pi and tap the message, or redo step 3 on your laptop and copy the new `google-token.json` over. The wall keeps showing the last copy of your events in the meantime.
 
+## Tasks (Google Tasks)
+
+The sidebar can show a Google Tasks list: anything overdue, due today, due later this week, or with no date, plus everything finished today.
+
+- **Check off a task:** tap it and pick who did it. The box fills in that person's color with a ✓, and their name shows next to it.
+- **Undo a mis-tap:** tap a checked task and choose **Yes, not done**.
+- **Add a task:** tap **+ Add** next to the list name, type with the on-screen keyboard, and pick Today, Tomorrow, This week or No date.
+
+Set it up in `config.json`:
+
+```json
+"people": [
+  { "name": "Person 1", "color": "#e86a92" },
+  { "name": "Person 2", "color": "#5b9cff" }
+],
+"tasks": { "list": "My Tasks" }
+```
+
+- `people`: the names offered when someone checks off a task, and the color of their check. With one person, it doesn't ask.
+- `tasks.list`: the Google Tasks list to show, by name. `"My Tasks"` (or `"@default"`) is your main list. Make a list called "Family" in the Google Tasks app if you'd like a separate one.
+- Remove the `"tasks"` section to hide tasks.
+
+Good to know:
+- **Whose tasks:** the wall shows the tasks of the Google account you signed in with. Google doesn't let personal accounts share a task list, so for everyone to see and add tasks from their phones, add that account to the Google Tasks app on each phone. Many families use one shared family Google account for this.
+- **Who did it** is saved as a last line in the task's notes, like `✓ Done by Person 1`, so you can see it on phones too. Tasks checked off on a phone get a plain gray check.
+- **Repeating tasks:** you can set a task to repeat in the Google Tasks app. Google doesn't say whether ticking off a repeating task from the wall creates the next one the way ticking it on a phone does. Check this the first time you use it.
+- Tasks need the Google Tasks API turned on (step 1 above) and the Tasks permission ticked when you sign in. If you signed in before turning it on, sign in again: the Tasks section tells you what's missing.
+
 ## All settings (`config.json`)
 
 | Setting | What it does |
@@ -132,6 +161,8 @@ If the footer ever says **"reconnect Google"**, sign in again: plug a keyboard i
 | `display.nightlyReload` | Time the page refreshes itself each night to start fresh, like `"03:00"` (24-hour clock), or `"off"`. |
 | `display.onScreenKeyboard` | `"auto"` (show the built-in keyboard on touch screens), `"always"` or `"off"`. |
 | `calendars[].googleCalendarId` | Lets you add events to this calendar from the wall, and reads it straight from Google so changes show within minutes. Use `"primary"` for your own main calendar. |
+| `people` | Names and colors for checking off tasks (see "Tasks"). |
+| `tasks.list` | Which Google Tasks list to show. Remove `tasks` to hide the section. |
 | `google.clientId` / `clientSecret` | Your Google sign-in keys (or put the downloaded `google-credentials.json` in the folder instead). |
 | `weather.enabled` | `true` to show the weather. Set `latitude`/`longitude` for your town (search "&lt;town&gt; coordinates"). `units`: `"fahrenheit"` or `"celsius"`. |
 | `port` | The web address port (default 8787). |
@@ -192,7 +223,7 @@ your phone ──► Google / iCloud / Outlook
 
 - `server.py` is a small Python web server that uses only the standard library. It fetches your calendar feeds because browsers aren't allowed to read Google's feed directly.
 - `web/app.js` expands repeating events with [ical.js](https://github.com/kewisch/ical.js) (vendored in `web/vendor/`, MPL-2.0) and draws the views.
-- `google_calendar.py` handles Google sign-in and saving events, also using only the standard library.
+- `google_calendar.py` handles Google sign-in, events and tasks, also using only the standard library.
 - `cache/` holds the last good copy of each feed, so the display survives Wi-Fi outages. You can delete it at any time.
 
 **Adding, not editing:** you can add events from the wall. To change or delete an event, use your phone as usual.

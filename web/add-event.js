@@ -1,15 +1,17 @@
 // OpenWall Calendar: the "Add event" form, with a built-in touch keyboard.
 // Saves through server.py to Google Calendar, so new events reach everyone's phones.
 
+import { attachKeyboard, useOnScreenKeyboard as oskWanted } from "./keyboard.js";
+
 const $ = (sel) => document.querySelector(sel);
 let ctx = null;
 let selectedCal = null;
-let oskTarget = null;
-let shift = true;
 
+// True while any dialog (add event, add task, who-did-it) is on screen.
 export function addEventOpen() {
-  return Boolean($("#add-dialog")?.open);
+  return Boolean(document.querySelector("dialog[open]"));
 }
+const useOnScreenKeyboard = () => oskWanted(ctx.state.config);
 
 export function setupAddEvent(context) {
   ctx = context;
@@ -37,14 +39,7 @@ export function setupAddEvent(context) {
     dlg.addEventListener(ev, () => { ctx.state.lastInteraction = Date.now(); }, true);
   }
 
-  if (useOnScreenKeyboard()) {
-    buildKeyboard();
-    for (const id of ["#f-title", "#f-loc"]) {
-      const input = $(id);
-      input.setAttribute("inputmode", "none"); // keep the system keyboard from popping up too
-      input.addEventListener("focus", () => { oskTarget = input; shift = !input.value; paintShift(); });
-    }
-  }
+  if (useOnScreenKeyboard()) attachKeyboard($("#osk"), [$("#f-title"), $("#f-loc")]);
 }
 
 export function openAddEvent(date) {
@@ -205,64 +200,6 @@ async function save() {
     btn.disabled = false;
     btn.textContent = "Save";
   }
-}
-
-// ---------- on-screen keyboard ----------
-function useOnScreenKeyboard() {
-  const mode = ctx.state.config.display?.onScreenKeyboard ?? "auto";
-  if (mode === "always" || mode === true) return true;
-  if (mode === "off" || mode === false) return false;
-  return navigator.maxTouchPoints > 0 || matchMedia("(any-pointer: coarse)").matches;
-}
-
-const ROWS = [
-  ["1", "2", "3", "4", "5", "6", "7", "8", "9", "0"],
-  ["q", "w", "e", "r", "t", "y", "u", "i", "o", "p"],
-  ["a", "s", "d", "f", "g", "h", "j", "k", "l", "'"],
-  ["⇧", "z", "x", "c", "v", "b", "n", "m", ",", ".", "⌫"],
-  ["&", "-", "space", "!", "?", "Next"],
-];
-
-function buildKeyboard() {
-  const osk = $("#osk");
-  osk.innerHTML = ROWS.map((row) => `<div class="osk-row">${row.map((k) =>
-    `<button type="button" tabindex="-1" data-key="${esc(k)}" class="${k.length > 1 ? "wide k-" + (k === "space" ? "space" : "fn") : ""}">${k === "space" ? "" : esc(k)}</button>`).join("")}</div>`).join("");
-  // pointerdown + preventDefault keeps the text box focused while typing.
-  osk.addEventListener("pointerdown", (e) => {
-    const b = e.target.closest("button[data-key]");
-    if (!b) return;
-    e.preventDefault();
-    press(b.dataset.key);
-  });
-}
-
-function press(key) {
-  const input = oskTarget || $("#f-title");
-  if (document.activeElement !== input) input.focus();
-  const s = input.selectionStart ?? input.value.length, e = input.selectionEnd ?? s;
-  if (key === "⌫") {
-    if (s === e && s > 0) input.setRangeText("", s - 1, s, "end");
-    else input.setRangeText("", s, e, "end");
-    if (!input.value) { shift = true; paintShift(); }
-  } else if (key === "⇧") {
-    shift = !shift; paintShift(); return;
-  } else if (key === "Next") {
-    const next = input.id === "f-title" ? $("#f-loc") : $("#f-title");
-    next.focus();
-    return;
-  } else {
-    let ch = key === "space" ? " " : key;
-    if (shift && ch.length === 1) { ch = ch.toUpperCase(); shift = false; paintShift(); }
-    if (input.value.length + ch.length > (input.maxLength > 0 ? input.maxLength : 300)) return;
-    input.setRangeText(ch, s, e, "end");
-  }
-  input.dispatchEvent(new Event("input", { bubbles: true }));
-}
-
-function paintShift() {
-  const osk = $("#osk");
-  osk.classList.toggle("shift", shift);
-  osk.querySelector('[data-key="⇧"]')?.classList.toggle("active", shift);
 }
 
 function esc(s) {
