@@ -77,6 +77,7 @@ This is a one-time setup, about 15 minutes. It's free: you're making your own pr
 3. Turn on the Calendar API: in the search bar, type **Google Calendar API**, open it, and click **Enable**.
 4. Set up the sign-in screen: open the menu (☰), then **Google Auth platform**, then **Branding** (or **Get started**). In older layouts this is called "OAuth consent screen".
    - App name: "Family Calendar". Support email: your email.
+   - If it asks for a homepage and privacy policy, you can use this project's free GitHub pages: homepage `https://github.com/pmorinno/openwall-calendar` and privacy policy `https://github.com/pmorinno/openwall-calendar/blob/main/PRIVACY.md`. If you've made your own copy of the project, use your copy's addresses.
    - Audience: **External**.
    - Contact email: your email. Agree to the policy and click **Create**.
 5. **Important:** go to **Audience** and change the publishing status from **Testing** to **In production** (look for a **Publish app** button).
@@ -207,6 +208,10 @@ If you want something bigger, these projects are worth a look:
 | [marco](https://github.com/mr-reb00t/marco) (MIT) | A family wall calendar and dashboard for a Raspberry Pi. |
 | [OpenSkyLight](https://github.com/lowerygt/OpenSkyLight) | A standalone family calendar display (no license file yet). |
 | [Home Assistant](https://github.com/home-assistant/core) + [week-planner-card](https://github.com/FamousWolf/week-planner-card) | For people who already run Home Assistant. |
+
+## Privacy
+
+See the [privacy policy](PRIVACY.md). In short, your calendar data stays on your own device and the calendar services you connect.
 
 ## License
 
