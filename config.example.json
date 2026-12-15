@@ -1,0 +1,45 @@
+{
+  "title": "Family Calendar",
+  "port": 8787,
+  "host": "127.0.0.1",
+  "calendars": [
+    {
+      "name": "Demo family calendar",
+      "color": "#5b9cff",
+      "file": "demo/sample.ics"
+    },
+    {
+      "name": "US Holidays",
+      "color": "#f2a541",
+      "url": "https://calendar.google.com/calendar/ical/en.usa%23holiday%40group.v.calendar.google.com/public/basic.ics"
+    },
+    {
+      "name": "My Google Calendar (replace me)",
+      "color": "#3ccf91",
+      "url": "PASTE_YOUR_SECRET_ICAL_ADDRESS_HERE",
+      "googleCalendarId": "primary"
+    }
+  ],
+  "display": {
+    "defaultView": "month",
+    "rotateViews": false,
+    "rotateSeconds": 60,
+    "weekStartsOn": 0,
+    "use24Hour": false,
+    "theme": "dark",
+    "refreshMinutes": 10,
+    "upcomingDays": 7,
+    "onScreenKeyboard": "auto",
+    "nightlyReload": "03:00"
+  },
+  "weather": {
+    "enabled": false,
+    "latitude": 40.7128,
+    "longitude": -74.006,
+    "units": "fahrenheit"
+  },
+  "google": {
+    "clientId": "PASTE_CLIENT_ID_HERE (or use google-credentials.json)",
+    "clientSecret": "PASTE_CLIENT_SECRET_HERE"
+  }
+}

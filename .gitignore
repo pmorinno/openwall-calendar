@@ -1,0 +1,10 @@
+# Your private calendar links live here: never commit or share it.
+config.json
+cache/
+__pycache__/
+.DS_Store
+# Google sign-in: these give access to your calendar.
+google-credentials.json
+google-token.json
+# Local tool settings
+.claude/

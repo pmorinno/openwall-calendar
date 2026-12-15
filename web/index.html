@@ -1,0 +1,111 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>OpenWall Calendar</title>
+  <link rel="stylesheet" href="style.css">
+</head>
+<body data-theme="dark">
+  <header class="topbar">
+    <div class="today-block">
+      <div id="clock" class="clock">--:--</div>
+      <div id="date-long" class="date-long"></div>
+    </div>
+    <div id="title" class="title"></div>
+    <div id="weather-now" class="weather-now" hidden></div>
+  </header>
+
+  <main class="layout">
+    <aside class="sidebar">
+      <section>
+        <h2>Today</h2>
+        <ul id="list-today" class="agenda-list"></ul>
+      </section>
+      <section>
+        <h2>Tomorrow</h2>
+        <ul id="list-tomorrow" class="agenda-list"></ul>
+      </section>
+      <section class="grow">
+        <h2>Coming up</h2>
+        <ul id="list-upcoming" class="agenda-list compact"></ul>
+      </section>
+      <section id="forecast-wrap" hidden>
+        <div id="forecast" class="forecast"></div>
+      </section>
+    </aside>
+
+    <section class="main">
+      <div class="main-head">
+        <div class="nav">
+          <button id="btn-prev" aria-label="Previous">&#8249;</button>
+          <button id="btn-today">Today</button>
+          <button id="btn-next" aria-label="Next">&#8250;</button>
+          <h1 id="range-label"></h1>
+        </div>
+        <button id="btn-add" class="add-btn">+ Add event</button>
+        <div class="views" role="tablist">
+          <button data-view="month">Month</button>
+          <button data-view="week">Week</button>
+          <button data-view="agenda">Schedule</button>
+        </div>
+      </div>
+      <div id="view" class="view"></div>
+    </section>
+  </main>
+
+  <footer class="footer">
+    <div id="legend" class="legend"></div>
+    <div id="status" class="status"></div>
+  </footer>
+
+  <dialog id="add-dialog" aria-labelledby="add-heading">
+    <form id="add-form" autocomplete="off" novalidate>
+      <div class="add-head">
+        <h2 id="add-heading">Add event</h2>
+        <div class="add-actions">
+          <button type="button" id="f-cancel">Cancel</button>
+          <button type="submit" id="f-save" class="primary">Save</button>
+        </div>
+      </div>
+      <div id="add-setup" class="add-setup" hidden></div>
+      <div id="add-fields" class="add-grid">
+        <div class="add-col">
+          <label class="field">What
+            <input id="f-title" type="text" maxlength="300" placeholder="e.g. Soccer practice" required>
+          </label>
+          <label class="field">Where <span class="opt">(optional)</span>
+            <input id="f-loc" type="text" maxlength="300" placeholder="Add a place">
+          </label>
+          <div class="field">Calendar
+            <div id="f-cals" class="cal-pick"></div>
+          </div>
+        </div>
+        <div class="add-col">
+          <div class="field">Day
+            <div class="date-row">
+              <button type="button" data-quick="0">Today</button>
+              <button type="button" data-quick="1">Tomorrow</button>
+              <input id="f-date" type="date" required>
+            </div>
+          </div>
+          <label class="check"><input id="f-allday" type="checkbox"> All day</label>
+          <div id="time-row" class="time-row">
+            <div class="field">Starts <div id="f-start" class="time-pick"></div></div>
+            <div class="field">Ends <div id="f-end" class="time-pick"></div></div>
+          </div>
+          <div id="enddate-row" class="field" hidden>Last day
+            <input id="f-enddate" type="date">
+          </div>
+          <p id="f-error" class="f-error" role="alert"></p>
+        </div>
+      </div>
+    </form>
+    <div id="osk" class="osk" hidden></div>
+  </dialog>
+
+  <div id="toast" class="toast" role="status"></div>
+
+  <script type="module" src="app.js"></script>
+</body>
+</html>

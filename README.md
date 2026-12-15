@@ -1,0 +1,213 @@
+# OpenWall Calendar
+
+A free, open-source wall calendar for any TV or monitor, built as an alternative to subscription calendars like Skylight and DAKboard. It shows your Google Calendar, iCloud, Outlook, or any other calendar that offers an iCal (ICS) link. It has no account, no subscription and no cloud service, and nothing to install beyond Python, which most computers already have.
+
+- **Views:** month, week and a two-week schedule. A sidebar shows today, tomorrow and what's coming up.
+- **Calendars:** repeating events, moved and cancelled occurrences, all-day and multi-day events, and time zones are all handled.
+- **Add events from the wall:** tap **+ Add event** (or tap a day) and type with the big on-screen keyboard. Events save to Google Calendar, so they appear on everyone's phones within seconds. This needs a one-time Google setup (see "Adding events from the wall").
+- **Weather:** optional, free, no API key (from Open-Meteo).
+- **Offline:** if the internet drops, it keeps showing the last calendar it downloaded.
+- **Display:** dark, light or automatic day/night theme. It works with a touch screen, a mouse or a keyboard, and hides the mouse pointer when idle.
+- **Private:** your calendar links stay in a file on your own drive and are never sent to the web page.
+
+## What hardware do I need?
+
+**Important:** a TV or monitor can't run a program from a USB stick by itself. TVs only play photos and videos from USB. Something small has to run the calendar and plug into the screen's HDMI port. Any of these work:
+
+| Option | Rough cost | Notes |
+|---|---|---|
+| **Raspberry Pi** (Pi 4, Pi 5, or Pi Zero 2 W) + power supply + micro-HDMI cable | $35–$80 | Best option: silent, tiny, sips power, and can start the calendar automatically. |
+| An **old laptop or mini PC** (Windows, Mac, or Linux) | Free–$100 | Plug it into the TV with HDMI and double-click the start file. |
+| A **smart TV or streaming stick with a web browser** | $0 | Run the calendar on another computer on your Wi-Fi and open it from the TV's browser (see "Showing it on other screens" below). Needs a recent browser: older TV browsers may not load it. Not yet tested on TVs. |
+
+The USB or flash drive is where the calendar **lives**: copy this whole folder onto it, plug it into the Pi or PC, and run it from there.
+
+## Quick start
+
+1. **Copy this folder** onto your USB drive, or anywhere on the computer.
+2. **Add your calendars:** copy `config.example.json` to `config.json` and edit it (see below). If you skip this step it runs with demo events, so you can try it first.
+3. **Start it:**
+   - **Mac:** double-click `start-calendar.command`. The first time, right-click it and choose Open.
+   - **Windows:** double-click `start-calendar.bat`. You need Python from [python.org](https://www.python.org/downloads/); tick "Add Python to PATH" when installing.
+   - **Raspberry Pi / Linux:** run `bash start-calendar.sh`.
+
+   It opens full screen. To leave full screen, press **Alt+F4** (Windows/Linux) or **Cmd+Q** (Mac). To check it in an ordinary browser instead, run `python3 server.py` and go to http://localhost:8787.
+
+   If you mistype something in `config.json`, the screen tells you which line to fix.
+
+## Connecting your calendars
+
+Each calendar needs its **private iCal/ICS address**. Treat that link like a password: anyone who has it can read the calendar.
+
+**Google Calendar**
+
+1. On a computer, open [calendar.google.com](https://calendar.google.com).
+2. Click the gear icon, then **Settings**.
+3. On the left, under "Settings for my calendars", click the calendar.
+4. Scroll to **Integrate calendar** and copy **Secret address in iCal format** (it ends in `.ics`).
+5. Repeat for each family member's calendar or shared calendar.
+
+**Apple iCloud:** in the Calendar app, right-click the calendar, choose **Share Calendar…**, tick **Public Calendar**, and copy the `webcal://` link.
+
+**Outlook / Microsoft 365:** go to Outlook on the web, then **Settings → Calendar → Shared calendars → Publish a calendar**. Choose "Can view all details" and copy the **ICS** link.
+
+Then put the links in `config.json`:
+
+```json
+"calendars": [
+  { "name": "Mom",    "color": "#e86a92", "url": "https://calendar.google.com/calendar/ical/.../basic.ics" },
+  { "name": "Dad",    "color": "#5b9cff", "url": "https://calendar.google.com/calendar/ical/.../basic.ics" },
+  { "name": "School", "color": "#f2a541", "url": "webcal://..." },
+  { "name": "Exported file", "color": "#3ccf91", "file": "my-calendar.ics" }
+]
+```
+
+Changes made on your phone show up on the wall within about 10 minutes. Google itself can take a while (sometimes a few hours) to update its iCal feed.
+
+## Adding events from the wall (Google Calendar)
+
+This is a one-time setup, about 15 minutes. It's free: you're making your own private "app" in Google's developer console that only your family uses. No one else's servers are involved, and it only asks Google for permission to see and add calendar events.
+
+> These steps follow Google's own setup guides. Google renames menus now and then, so if something is labelled differently, look for the closest match.
+
+### 1. Create your Google "app"
+
+1. Go to [console.cloud.google.com](https://console.cloud.google.com) and sign in with the Google account whose calendars you want on the wall.
+2. Click the project picker at the top, then **New project**. Name it something like "Family Calendar" and click **Create**. Make sure it's selected.
+3. Turn on the Calendar API: in the search bar, type **Google Calendar API**, open it, and click **Enable**.
+4. Set up the sign-in screen: open the menu (☰), then **Google Auth platform**, then **Branding** (or **Get started**). In older layouts this is called "OAuth consent screen".
+   - App name: "Family Calendar". Support email: your email.
+   - Audience: **External**.
+   - Contact email: your email. Agree to the policy and click **Create**.
+5. **Important:** go to **Audience** and change the publishing status from **Testing** to **In production** (look for a **Publish app** button).
+   - Google's docs confirm that apps left in "Testing" get sign-ins that expire **every 7 days**, so the wall would need reconnecting weekly.
+   - Publishing doesn't list your app anywhere or make your calendar public.
+   - If Google won't let you publish, add your own email under **Audience → Test users** instead, and expect to reconnect weekly.
+6. Make the keys: go to **Clients**, then **Create client**. You don't need to enter any redirect address.
+   - Application type: **Desktop app**. Name: "Wall calendar". Click **Create**.
+   - Click **Download JSON**. Rename the file to `google-credentials.json` and put it in the calendar folder, next to `server.py`.
+
+### 2. Tell the calendar which calendars you can add to
+
+In `config.json`, add a `googleCalendarId` to each Google calendar:
+
+```json
+{ "name": "Me",     "color": "#5b9cff", "googleCalendarId": "primary" },
+{ "name": "Family", "color": "#3ccf91", "googleCalendarId": "abc123...@group.calendar.google.com" },
+{ "name": "Sam",    "color": "#e86a92", "googleCalendarId": "their-address@gmail.com" }
+```
+
+- `"primary"` is the main calendar of the account you sign in with.
+- For a shared or family calendar, find its ID in Google Calendar: **Settings**, click the calendar, then **Integrate calendar**, then **Calendar ID**.
+- For another family member's own calendar, they share it with you first. In their Google Calendar: **Settings**, their calendar, **Share with specific people**, add your email with **Make changes to events**. Use their Gmail address as the ID.
+- Once connected, calendars with a `googleCalendarId` are read straight from Google and no longer need the `url` line. You can keep the `url` as a backup.
+
+### 3. Sign in (once)
+
+1. Start the calendar on a computer with a normal keyboard, such as your laptop.
+2. Click **+ Add event**, then **Connect Google Calendar**, sign in, and click **Allow**.
+   - Because your app isn't "verified" by Google (that's only needed for public apps), Google shows a **"Google hasn't verified this app"** warning. Click **Advanced**, then **Go to Family Calendar**. It's your own app.
+3. You're back on the calendar with "Google Calendar connected ✓". A file called `google-token.json` is now in the folder.
+4. Copy the whole folder, including `google-token.json`, to the USB drive or Pi. The wall stays signed in.
+
+Sign-in has to happen in a browser on the same computer that's running the calendar, because Google sends you back to `127.0.0.1`.
+
+**Keep `google-token.json` and `google-credentials.json` private.** Together they can read and add events on your calendars, so don't post them online or share the drive. To disconnect the wall, delete `google-token.json`, or remove "Family Calendar" at [myaccount.google.com/permissions](https://myaccount.google.com/permissions).
+
+If the footer ever says **"reconnect Google"**, sign in again: plug a keyboard into the Pi and tap the message, or redo step 3 on your laptop and copy the new `google-token.json` over. The wall keeps showing the last copy of your events in the meantime.
+
+## All settings (`config.json`)
+
+| Setting | What it does |
+|---|---|
+| `title` | Text shown at the top centre. |
+| `display.defaultView` | `"month"`, `"week"` or `"agenda"` (the schedule view). |
+| `display.rotateViews` / `rotateSeconds` | Cycle through the three views automatically. |
+| `display.weekStartsOn` | `0` = Sunday, `1` = Monday. |
+| `display.use24Hour` | `true` for a 24-hour clock. |
+| `display.theme` | `"dark"`, `"light"` or `"auto"` (light 7am–7pm). |
+| `display.refreshMinutes` | How often to check for calendar changes. |
+| `display.upcomingDays` | How many days the "Coming up" list covers. |
+| `display.nightlyReload` | Time the page refreshes itself each night to start fresh, like `"03:00"` (24-hour clock), or `"off"`. |
+| `display.onScreenKeyboard` | `"auto"` (show the built-in keyboard on touch screens), `"always"` or `"off"`. |
+| `calendars[].googleCalendarId` | Lets you add events to this calendar from the wall, and reads it straight from Google so changes show within minutes. Use `"primary"` for your own main calendar. |
+| `google.clientId` / `clientSecret` | Your Google sign-in keys (or put the downloaded `google-credentials.json` in the folder instead). |
+| `weather.enabled` | `true` to show the weather. Set `latitude`/`longitude` for your town (search "&lt;town&gt; coordinates"). `units`: `"fahrenheit"` or `"celsius"`. |
+| `port` | The web address port (default 8787). |
+| `host` | `"127.0.0.1"` = only this computer can see the page (safest). `"0.0.0.0"` = other devices on your Wi-Fi can open it. |
+
+**Controls:** tap or click the arrows, **Today** and **Month / Week / Schedule**. On a keyboard, ← and → move between pages, T goes to today, M / W / S switch views, and R refreshes. After 2 idle minutes it returns to today.
+
+## Raspberry Pi: start automatically at power-on
+
+These steps use Raspberry Pi OS (Bookworm or newer, with desktop). They follow standard Pi kiosk practice but haven't been tested on a Pi with this project yet. Please report problems.
+
+**Tip:** for the most reliable start, copy the folder from the USB drive into the Pi's home folder (for example `~/Calendar`). A USB drive is sometimes not mounted yet when the desktop starts. If you'd rather run it straight from the drive, the line below waits up to a minute for the drive to appear.
+
+1. Install Raspberry Pi OS with the [Raspberry Pi Imager](https://www.raspberrypi.com/software/). Set up Wi-Fi and a user while imaging.
+2. Plug in the USB drive. It appears under `/media/<your-user>/<drive-name>/`.
+3. Open a terminal and run these commands. The first adds weather icons; the others open the autostart file in a text editor:
+   ```bash
+   sudo apt install -y fonts-noto-color-emoji
+   mkdir -p ~/.config/labwc
+   nano ~/.config/labwc/autostart
+   ```
+   Paste this line, changing `/media/pi/MYDRIVE/Calendar Dupe` to wherever your folder is. Then press Ctrl+O, Enter, Ctrl+X to save and exit.
+   ```
+   sh -c 'F="/media/pi/MYDRIVE/Calendar Dupe/start-calendar.sh"; for i in $(seq 60); do [ -f "$F" ] && break; sleep 1; done; bash "$F"' &
+   ```
+   On older Pi OS that uses X11, put the same line, without the trailing `&` and starting with `@`, in `~/.config/lxsession/LXDE-pi/autostart`.
+4. Reboot. The calendar opens full screen on its own.
+5. **Stop the screen going blank:** run `sudo raspi-config`, choose **Display Options → Screen Blanking → No**.
+6. **Restart the Pi every night** so it always runs fresh. In a terminal, go to the calendar folder and run:
+   ```bash
+   sudo bash setup-pi-nightly-restart.sh
+   ```
+   This restarts the Pi at 3:30am. For another time, add it on the end in 24-hour time, for example `sudo bash setup-pi-nightly-restart.sh 04:15`. To turn it off, add `off` instead. The calendar comes back by itself because of step 3, and the restart uses the Pi's own clock, so make sure its time zone is right (set when you installed Raspberry Pi OS, or under `sudo raspi-config` → **Localisation Options**).
+7. **Optional:** turn the TV off at night with the TV's own sleep timer, or with a smart plug on a schedule.
+
+## Showing it on other screens
+
+To open the calendar from a smart TV's browser, a tablet, or a second screen:
+
+1. On the computer running the calendar, set `"host": "0.0.0.0"` in `config.json` and restart it.
+2. Find that computer's IP address, for example `192.168.1.50`.
+3. On the TV or tablet, open `http://192.168.1.50:8787`.
+
+Only do this on your home network: anyone on that Wi-Fi can then see your events **and add events to your Google calendars**.
+
+## How it works
+
+```
+your phone ──► Google / iCloud / Outlook
+                       │  private iCal link
+                       ▼
+          server.py (on the Pi/PC, from the USB drive)
+          fetches the feeds, keeps an offline copy in cache/
+                       │
+                       ▼
+          web/ page in a full-screen browser → the TV
+```
+
+- `server.py` is a small Python web server that uses only the standard library. It fetches your calendar feeds because browsers aren't allowed to read Google's feed directly.
+- `web/app.js` expands repeating events with [ical.js](https://github.com/kewisch/ical.js) (vendored in `web/vendor/`, MPL-2.0) and draws the views.
+- `google_calendar.py` handles Google sign-in and saving events, also using only the standard library.
+- `cache/` holds the last good copy of each feed, so the display survives Wi-Fi outages. You can delete it at any time.
+
+**Adding, not editing:** you can add events from the wall. To change or delete an event, use your phone as usual.
+
+## Related open-source projects
+
+If you want something bigger, these projects are worth a look:
+
+| Project | What it is |
+|---|---|
+| [MagicMirror²](https://github.com/MagicMirrorOrg/MagicMirror) (MIT, ~24k ★) | The mature, modular smart-display platform. Calendar, weather, news and hundreds of plugins. Pair it with [MMM-CalendarExt3](https://github.com/MMRIZE/MMM-CalendarExt3) for a month grid. |
+| [HomeGlow](https://github.com/jherforth/HomeGlow) (AGPL-3.0) | A self-hosted home display with chores and more. |
+| [marco](https://github.com/mr-reb00t/marco) (MIT) | A family wall calendar and dashboard for a Raspberry Pi. |
+| [OpenSkyLight](https://github.com/lowerygt/OpenSkyLight) | A standalone family calendar display (no license file yet). |
+| [Home Assistant](https://github.com/home-assistant/core) + [week-planner-card](https://github.com/FamousWolf/week-planner-card) | For people who already run Home Assistant. |
+
+## License
+
+MIT (see `LICENSE`). Free to use, change and share.
