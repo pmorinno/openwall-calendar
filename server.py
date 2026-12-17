@@ -176,14 +176,20 @@ def load_weather(cfg):
     w = cfg.get("weather") or {}
     if not w.get("enabled") or w.get("latitude") is None or w.get("longitude") is None:
         return None
+    us = w.get("units", "fahrenheit") == "fahrenheit"
     params = urllib.parse.urlencode({
         "latitude": w["latitude"],
         "longitude": w["longitude"],
-        "current": "temperature_2m,weather_code,is_day",
-        "daily": "weather_code,temperature_2m_max,temperature_2m_min",
-        "temperature_unit": "fahrenheit" if w.get("units", "fahrenheit") == "fahrenheit" else "celsius",
+        "current": "temperature_2m,apparent_temperature,relative_humidity_2m,weather_code,is_day,"
+                   "wind_speed_10m,wind_direction_10m,wind_gusts_10m,uv_index",
+        "hourly": "temperature_2m,weather_code,precipitation_probability,is_day",
+        "daily": "weather_code,temperature_2m_max,temperature_2m_min,precipitation_probability_max,"
+                 "precipitation_sum,sunrise,sunset,uv_index_max,wind_speed_10m_max",
+        "temperature_unit": "fahrenheit" if us else "celsius",
+        "wind_speed_unit": "mph" if us else "kmh",
+        "precipitation_unit": "inch" if us else "mm",
         "timezone": "auto",
-        "forecast_days": 7,
+        "forecast_days": 10,
     })
     url = "https://api.open-meteo.com/v1/forecast?" + params
     text, status = fetch_cached("weather:" + url, lambda: _http_get(url))
@@ -191,7 +197,38 @@ def load_weather(cfg):
         return {"status": status}
     data = json.loads(text)
     data["status"] = status
+    data["alerts"] = load_alerts(w)
     return data
+
+
+def _nws_get(url):
+    req = urllib.request.Request(url, headers={"User-Agent": "OpenWallCalendar/1.0", "Accept": "application/geo+json"})
+    with urllib.request.urlopen(req, timeout=20, context=_ssl_context()) as resp:
+        return resp.read().decode("utf-8", errors="replace")
+
+
+def load_alerts(w):
+    """Active US National Weather Service alerts for the weather location ([] elsewhere or on any error)."""
+    if w.get("alerts") is False:
+        return []
+    url = "https://api.weather.gov/alerts/active?" + urllib.parse.urlencode(
+        {"point": "%.4f,%.4f" % (float(w["latitude"]), float(w["longitude"]))})
+    try:
+        text, _status = fetch_cached("alerts:" + url, lambda: _nws_get(url))
+        features = json.loads(text).get("features", []) if text else []
+    except (ValueError, TypeError):
+        return []
+    out, seen = [], set()
+    for f in features:
+        p = f.get("properties") or {}
+        if p.get("status") != "Actual" or not p.get("event") or p["event"] in seen:
+            continue
+        seen.add(p["event"])  # updates of the same alert come as separate entries
+        out.append({k: (p.get(k) or "")[:3000] for k in
+                    ("event", "headline", "severity", "onset", "ends", "expires", "description", "instruction")})
+    order = {"Extreme": 0, "Severe": 1, "Moderate": 2, "Minor": 3}
+    out.sort(key=lambda a: order.get(a["severity"], 4))
+    return out[:6]
 
 
 GOOGLE = GoogleCalendar(ROOT, _ssl_context)
@@ -261,6 +298,10 @@ def load_tasks(cfg, force=False):
     except TasksOff as exc:
         return dict(base, needs=str(exc))
     except NeedsSignIn as exc:
+        return dict(base, needs=str(exc))
+    except GoogleError as exc:  # Google answered with a problem we can explain (e.g. no such list)
+        if cached is not None:
+            return dict(base, tasks=cached, status="stale: %s" % exc)
         return dict(base, needs=str(exc))
     except Exception as exc:  # offline: keep showing what we had
         if cached is not None:

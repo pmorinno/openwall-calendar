@@ -61,6 +61,26 @@
     </section>
   </main>
 
+  <main id="weather-page" class="weather-page" hidden aria-label="Weather">
+    <div class="wp-head">
+      <button id="btn-wx-back">&#8249; Calendar</button>
+      <h1>Weather</h1>
+      <span id="wp-updated" class="wp-updated"></span>
+    </div>
+    <div id="wp-alerts" class="wp-alerts"></div>
+    <div class="wp-grid">
+      <section id="wp-now" class="wp-card wp-now"></section>
+      <section class="wp-card">
+        <h2>Next 24 hours</h2>
+        <div id="wp-hours" class="wp-hours"></div>
+      </section>
+      <section class="wp-card wp-days-card">
+        <h2>10-day forecast</h2>
+        <div id="wp-days" class="wp-days"></div>
+      </section>
+    </div>
+  </main>
+
   <footer class="footer">
     <div id="legend" class="legend"></div>
     <div id="status" class="status"></div>

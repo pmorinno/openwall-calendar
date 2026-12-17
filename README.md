@@ -6,7 +6,7 @@ A free, open-source wall calendar for any TV or monitor, built as an alternative
 - **Calendars:** repeating events, moved and cancelled occurrences, all-day and multi-day events, and time zones are all handled.
 - **Tasks with colored check-offs:** shows today's and this week's Google Tasks. Tap one, pick who did it, and it's checked off in that person's color (see "Tasks").
 - **Add events from the wall:** tap **+ Add event** (or tap a day) and type with the big on-screen keyboard. Events save to Google Calendar, so they appear on everyone's phones within seconds. This needs a one-time Google setup (see "Adding events from the wall").
-- **Weather:** optional, free, no API key (from Open-Meteo).
+- **Weather:** optional, free, no API key (from Open-Meteo). Current conditions sit in the top bar. **Swipe left** (or tap the weather) for a full weather screen: hourly and 10-day forecasts, wind, humidity, UV, sunrise and sunset, plus US National Weather Service alerts. Swipe right to come back; it also returns by itself after 2 idle minutes.
 - **Offline:** if the internet drops, it keeps showing the last calendar it downloaded.
 - **Display:** dark, light or automatic day/night theme. It works with a touch screen, a mouse or a keyboard, and hides the mouse pointer when idle.
 - **Private:** your calendar links stay in a file on your own drive and are never sent to the web page.
@@ -133,11 +133,11 @@ Set it up in `config.json`:
   { "name": "Person 1", "color": "#e86a92" },
   { "name": "Person 2", "color": "#5b9cff" }
 ],
-"tasks": { "list": "My Tasks" }
+"tasks": { "list": "@default" }
 ```
 
 - `people`: the names offered when someone checks off a task, and the color of their check. With one person, it doesn't ask.
-- `tasks.list`: the Google Tasks list to show, by name. `"My Tasks"` (or `"@default"`) is your main list. Make a list called "Family" in the Google Tasks app if you'd like a separate one.
+- `tasks.list`: the Google Tasks list to show. `"@default"` is your main list, whatever it's called (Google sometimes names it after you rather than "My Tasks"). To use another list, put its exact name here; for example, make a list called "Family" in the Google Tasks app and use `"Family"`.
 - Remove the `"tasks"` section to hide tasks.
 
 Good to know:
@@ -159,44 +159,34 @@ Good to know:
 | `display.refreshMinutes` | How often to check for calendar changes. |
 | `display.upcomingDays` | How many days the "Coming up" list covers. |
 | `display.nightlyReload` | Time the page refreshes itself each night to start fresh, like `"03:00"` (24-hour clock), or `"off"`. |
+| `display.language` | Optional language for dates on Linux / Raspberry Pi, for example `"en-US"` (Raspberry Pi OS defaults to UK English, which shows "16 December"). Takes effect the next time the calendar starts. |
 | `display.onScreenKeyboard` | `"auto"` (show the built-in keyboard on touch screens), `"always"` or `"off"`. |
 | `calendars[].googleCalendarId` | Lets you add events to this calendar from the wall, and reads it straight from Google so changes show within minutes. Use `"primary"` for your own main calendar. |
 | `people` | Names and colors for checking off tasks (see "Tasks"). |
 | `tasks.list` | Which Google Tasks list to show. Remove `tasks` to hide the section. |
 | `google.clientId` / `clientSecret` | Your Google sign-in keys (or put the downloaded `google-credentials.json` in the folder instead). |
-| `weather.enabled` | `true` to show the weather. Set `latitude`/`longitude` for your town (search "&lt;town&gt; coordinates"). `units`: `"fahrenheit"` or `"celsius"`. |
+| `weather.enabled` | `true` to show the weather. Set `latitude`/`longitude` for your town (search "&lt;town&gt; coordinates"). `units`: `"fahrenheit"` or `"celsius"`. `alerts`: `false` turns off US weather alerts (outside the US there are none anyway). |
 | `port` | The web address port (default 8787). |
 | `host` | `"127.0.0.1"` = only this computer can see the page (safest). `"0.0.0.0"` = other devices on your Wi-Fi can open it. |
 
-**Controls:** tap or click the arrows, **Today** and **Month / Week / Schedule**. On a keyboard, ← and → move between pages, T goes to today, M / W / S switch views, and R refreshes. After 2 idle minutes it returns to today.
+**Controls:** tap or click the arrows, **Today** and **Month / Week / Schedule**. Swipe left (or drag with the mouse) for the weather screen and right to come back. On a keyboard, ← and → move between pages, T goes to today, M / W / S switch views, F opens the weather, Esc or C returns to the calendar, and R refreshes. After 2 idle minutes it returns to the calendar on today.
 
 ## Raspberry Pi: start automatically at power-on
 
-These steps use Raspberry Pi OS (Bookworm or newer, with desktop). They follow standard Pi kiosk practice but haven't been tested on a Pi with this project yet. Please report problems.
+Tested on a Raspberry Pi 5 with Raspberry Pi OS (Trixie, with desktop). Touch on a real touch screen hasn't been tested yet.
 
-**Tip:** for the most reliable start, copy the folder from the USB drive into the Pi's home folder (for example `~/Calendar`). A USB drive is sometimes not mounted yet when the desktop starts. If you'd rather run it straight from the drive, the line below waits up to a minute for the drive to appear.
+1. Install **Raspberry Pi OS (64-bit)**, the version with the desktop, with the [Raspberry Pi Imager](https://www.raspberrypi.com/software/). In **Edit settings**, set a username and password, your Wi-Fi and your time zone.
+2. Copy this folder into the Pi's home folder, for example `~/Calendar`, including your `config.json`, `google-credentials.json` and `google-token.json`. Signing in to Google on your laptop first and copying the files over is easiest. Running it straight from a USB drive also works, but the drive is sometimes mounted late.
+3. Open a terminal on the Pi (or connect with SSH) and run:
+   ```bash
+   sudo bash ~/Calendar/setup-pi.sh
+   ```
+   This installs the Chromium browser and an emoji font (for the weather icons), turns off screen blanking, makes the calendar open full screen whenever the desktop starts, and restarts the Pi every night at 3:30am so it always runs fresh. For another restart time, add it on the end in 24-hour time, for example `sudo bash ~/Calendar/setup-pi.sh 04:15`, or `off` for no nightly restart. Safe to run again.
+4. Restart the Pi with `sudo reboot`. The calendar opens full screen on its own.
+5. **Dates look British** ("16 December")? Raspberry Pi OS defaults to UK English. Add `"language": "en-US"` under `display` in `config.json`, then restart.
+6. **Optional:** turn the screen off at night with its own sleep timer, or with a smart plug on a schedule.
 
-1. Install Raspberry Pi OS with the [Raspberry Pi Imager](https://www.raspberrypi.com/software/). Set up Wi-Fi and a user while imaging.
-2. Plug in the USB drive. It appears under `/media/<your-user>/<drive-name>/`.
-3. Open a terminal and run these commands. The first adds weather icons; the others open the autostart file in a text editor:
-   ```bash
-   sudo apt install -y fonts-noto-color-emoji
-   mkdir -p ~/.config/labwc
-   nano ~/.config/labwc/autostart
-   ```
-   Paste this line, changing `/media/pi/MYDRIVE/Calendar Dupe` to wherever your folder is. Then press Ctrl+O, Enter, Ctrl+X to save and exit.
-   ```
-   sh -c 'F="/media/pi/MYDRIVE/Calendar Dupe/start-calendar.sh"; for i in $(seq 60); do [ -f "$F" ] && break; sleep 1; done; bash "$F"' &
-   ```
-   On older Pi OS that uses X11, put the same line, without the trailing `&` and starting with `@`, in `~/.config/lxsession/LXDE-pi/autostart`.
-4. Reboot. The calendar opens full screen on its own.
-5. **Stop the screen going blank:** run `sudo raspi-config`, choose **Display Options → Screen Blanking → No**.
-6. **Restart the Pi every night** so it always runs fresh. In a terminal, go to the calendar folder and run:
-   ```bash
-   sudo bash setup-pi-nightly-restart.sh
-   ```
-   This restarts the Pi at 3:30am. For another time, add it on the end in 24-hour time, for example `sudo bash setup-pi-nightly-restart.sh 04:15`. To turn it off, add `off` instead. The calendar comes back by itself because of step 3, and the restart uses the Pi's own clock, so make sure its time zone is right (set when you installed Raspberry Pi OS, or under `sudo raspi-config` → **Localisation Options**).
-7. **Optional:** turn the TV off at night with the TV's own sleep timer, or with a smart plug on a schedule.
+The nightly restart uses the Pi's own clock, so make sure its time zone is right (set in the Imager, or later under `sudo raspi-config` → **Localisation Options**). To change only the restart time later, run `sudo bash ~/Calendar/setup-pi-nightly-restart.sh 04:15` (or `off`).
 
 ## Showing it on other screens
 

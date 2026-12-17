@@ -5,6 +5,7 @@
 import ICAL from "./vendor/ical.min.js";
 import { setupAddEvent, addEventOpen, openAddEvent } from "./add-event.js";
 import { setupTasks, loadTasks, renderTasks } from "./tasks.js";
+import { setupWeather, loadWeather, weatherPageOpen, showPage } from "./weather.js";
 
 const DAY = 86400000;
 const $ = (sel) => document.querySelector(sel);
@@ -16,7 +17,6 @@ const state = {
   events: [],
   calendars: [],
   fetchedAt: null,
-  weather: null,
   lastInteraction: Date.now(),
   today: startOfDay(new Date()),
 };
@@ -184,46 +184,6 @@ async function loadCalendars() {
   render();
 }
 
-async function loadWeather() {
-  if (!state.config.weatherEnabled) return;
-  try {
-    state.weather = await (await fetch("/api/weather")).json();
-  } catch (e) { /* keep the last weather */ }
-  renderWeather();
-}
-
-// ---------- weather ----------
-const WX = [
-  [[0], "☀️", "Clear"], [[1], "🌤️", "Mostly clear"], [[2], "⛅", "Partly cloudy"], [[3], "☁️", "Cloudy"],
-  [[45, 48], "🌫️", "Fog"], [[51, 53, 55, 56, 57], "🌦️", "Drizzle"], [[61, 63, 65, 66, 67, 80, 81, 82], "🌧️", "Rain"],
-  [[71, 73, 75, 77, 85, 86], "❄️", "Snow"], [[95, 96, 99], "⛈️", "Thunderstorms"],
-];
-function wx(code, isDay = 1) {
-  const hit = WX.find(([codes]) => codes.includes(code)) || [[], "🌡️", ""];
-  if (code === 0 && !isDay) return ["🌙", "Clear"];
-  return [hit[1], hit[2]];
-}
-
-function renderWeather() {
-  const w = state.weather;
-  const box = $("#weather-now"), fbox = $("#forecast-wrap");
-  if (!w || !w.current) { box.hidden = true; fbox.hidden = true; return; }
-  const [icon, desc] = wx(w.current.weather_code, w.current.is_day);
-  const unit = (w.current_units?.temperature_2m || "°").replace(/[CF]$/, "");
-  const hi = Math.round(w.daily.temperature_2m_max[0]), lo = Math.round(w.daily.temperature_2m_min[0]);
-  box.innerHTML = `<span class="wx-icon">${icon}</span><span>${Math.round(w.current.temperature_2m)}${unit}</span>
-    <span class="wx-desc">${esc(desc)}<br>H ${hi}° · L ${lo}°</span>`;
-  box.hidden = false;
-  const days = w.daily.time.slice(1, 6).map((t, i) => {
-    const d = new Date(t + "T12:00:00");
-    const [fi] = wx(w.daily.weather_code[i + 1]);
-    return `<div><div class="fd">${d.toLocaleDateString([], { weekday: "short" })}</div><div class="fi">${fi}</div>
-      <div class="ft">${Math.round(w.daily.temperature_2m_max[i + 1])}° <span>${Math.round(w.daily.temperature_2m_min[i + 1])}°</span></div></div>`;
-  });
-  $("#forecast").innerHTML = days.join("");
-  fbox.hidden = false;
-}
-
 // ---------- rendering ----------
 function chip(ev) {
   if (ev.allDay) return `<div class="chip allday" style="background:${esc(ev.color)}" title="${esc(ev.title)}">${esc(ev.title)}</div>`;
@@ -329,19 +289,22 @@ function renderSidebar() {
 }
 
 function renderFooter() {
+  const g = state.config.google || {};
+  // Only offer the sign-in link with a mouse: on the touch-only wall it would strand the screen on Google's page.
+  const canSignIn = matchMedia("(any-pointer: fine)").matches;
+  const signInLink = (text) => canSignIn ? `<a class="warn" href="/auth/google/start">${text}</a>` : text;
   $("#legend").innerHTML = state.calendars.map((c) => {
     const bad = c.status && c.status !== "ok";
     const note = !bad ? ""
-      : /reconnect Google/.test(c.status) ? " (saved copy – reconnect Google)"
-      : /connect Google/.test(c.status) ? " (connect Google)"
+      : /reconnect Google/.test(c.status) ? ` (saved copy – ${signInLink("reconnect Google")})`
+      : /connect Google/.test(c.status) ? ` (${signInLink("connect Google")})`
       : c.status.startsWith("stale") ? " (offline – saved copy)" : " (not loading – check config)";
     return `<span${bad ? ' class="bad"' : ""}><i style="background:${esc(c.color)}"></i>${esc(c.name)}${note}</span>`;
   }).join("");
-  const g = state.config.google || {};
-  const canSignIn = matchMedia("(any-pointer: fine)").matches;
-  const gNote = !g.problem ? "" : canSignIn
-    ? `<a class="warn" href="/auth/google/start">${esc(g.problem)}</a> · `
-    : `<span class="warn">${esc(g.problem)} (see README)</span> · `;
+  const problem = g.problem || (g.configured && !g.signedIn ? "Connect Google" : "");
+  const gNote = !problem ? "" : canSignIn
+    ? `<a class="warn" href="/auth/google/start">${esc(problem)}</a> · `
+    : `<span class="warn">${esc(problem)} (see README)</span> · `;
   const updated = gNote + (state.fetchedAt ? `Updated ${fmtTime(state.fetchedAt)}` : "");
   $("#status").innerHTML = state.fetchError ? `<span class="warn">${esc(state.fetchError)}</span> · ${updated}` : updated;
 }
@@ -394,8 +357,10 @@ function tick() {
     applyTheme();
     renderSidebar(); // keep "Now" / past markers current
   }
-  // Drift back to today after 2 idle minutes on a touch screen.
-  if (!addEventOpen() && Date.now() - state.lastInteraction > 120000 && !sameDay(state.anchor, state.today)) {
+  // Drift back to the calendar, on today, after 2 idle minutes on a touch screen.
+  const idle = !addEventOpen() && Date.now() - state.lastInteraction > 120000;
+  if (idle && weatherPageOpen()) showPage("calendar");
+  if (idle && !sameDay(state.anchor, state.today)) {
     state.anchor = state.today;
     state.view = state.config?.display?.defaultView || "month";
     render();
@@ -429,6 +394,9 @@ function wireControls() {
     // Typing in the Add Event form must not trigger shortcuts.
     if (addEventOpen() || e.target.closest?.("input, select, textarea, dialog")) return;
     if (e.metaKey || e.ctrlKey || e.altKey) return;
+    if (e.key === "Escape" || e.key === "c") { showPage("calendar"); return; }
+    if (e.key === "f") { showPage("weather"); return; }
+    if (weatherPageOpen()) return;
     if (e.key === "ArrowLeft") step(-1);
     else if (e.key === "ArrowRight") step(1);
     else if (e.key === "t" || e.key === "Home") { state.anchor = state.today; render(); }
@@ -483,6 +451,7 @@ async function main() {
   const helpers = { addDays, startOfDay, ymd, sameDay, startOfWeek };
   setupAddEvent({ state, reload: loadCalendars, toast: showToast, helpers });
   setupTasks({ state, toast: showToast, helpers });
+  setupWeather({ esc, fmtTime, ymd, touch: () => { state.lastInteraction = Date.now(); } }, !!state.config.weatherEnabled);
   wireControls();
   if (new URLSearchParams(location.search).has("connected")) {
     history.replaceState(null, "", "/");

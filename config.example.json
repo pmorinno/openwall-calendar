@@ -31,7 +31,7 @@
     }
   ],
   "tasks": {
-    "list": "My Tasks"
+    "list": "@default"
   },
   "display": {
     "defaultView": "month",
@@ -49,7 +49,8 @@
     "enabled": false,
     "latitude": 40.7128,
     "longitude": -74.006,
-    "units": "fahrenheit"
+    "units": "fahrenheit",
+    "alerts": true
   },
   "google": {
     "clientId": "PASTE_CLIENT_ID_HERE (or use google-credentials.json)",
