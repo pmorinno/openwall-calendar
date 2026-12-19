@@ -6,6 +6,7 @@ import { attachKeyboard, useOnScreenKeyboard as oskWanted } from "./keyboard.js"
 const $ = (sel) => document.querySelector(sel);
 let ctx = null;
 let selectedCal = null;
+let editing = null; // the event being edited, or null when adding
 
 // True while any dialog (add event, add task, who-did-it) is on screen.
 export function addEventOpen() {
@@ -42,11 +43,18 @@ export function setupAddEvent(context) {
   if (useOnScreenKeyboard()) attachKeyboard($("#osk"), [$("#f-title"), $("#f-loc")]);
 }
 
-export function openAddEvent(date) {
+// Edit an existing Google event: the same form, filled in. It stays on its own calendar.
+export function openEditEvent(ev) {
+  openAddEvent(ev.start, ev);
+}
+
+export function openAddEvent(date, ev = null) {
   const dlg = $("#add-dialog");
   if (dlg.open) return;
+  editing = ev;
   const cfg = ctx.state.config;
-  const writable = cfg.calendars.map((c, i) => ({ ...c, index: i })).filter((c) => c.writable);
+  const writable = cfg.calendars.map((c, i) => ({ ...c, index: i }))
+    .filter((c) => c.writable && (!ev || c.index === ev.calIndex));
   const g = cfg.google || {};
 
   // Explain what's missing instead of showing a form that can't save.
@@ -73,8 +81,12 @@ export function openAddEvent(date) {
   $("#osk").hidden = Boolean(setup) || !useOnScreenKeyboard();
   $("#f-cancel").textContent = setup ? "Close" : "Cancel";
 
+  $("#add-heading").textContent = ev ? "Edit event" : "Add event";
+  $("#f-note").textContent = ev?.recurring ? "This repeats: changes apply only to this day's event." : "";
+  $("#f-note").hidden = !ev?.recurring;
   if (!setup) {
     $("#add-form").reset();
+    for (const o of document.querySelectorAll("#add-dialog option[data-extra]")) o.remove();
     $("#f-error").textContent = "";
     $("#f-cals").innerHTML = writable.map((c) =>
       `<button type="button" data-cal="${c.index}" style="--c:${esc(c.color)}"><i></i>${esc(c.name)}</button>`).join("");
@@ -83,10 +95,25 @@ export function openAddEvent(date) {
     pickCalendar(writable.some((c) => c.index === remembered) ? remembered : writable[0].index);
 
     setDate(date || ctx.state.today);
-    const now = new Date();
-    const startH = sameDayAs(date, now) ? Math.min(now.getHours() + 1, 23) : 9;
-    setTime("start", startH, 0);
-    setTime("end", Math.min(startH + 1, 23), startH === 23 ? 45 : 0);
+    if (ev) {
+      $("#f-title").value = ev.title;
+      $("#f-loc").value = ev.location || "";
+      $("#f-allday").checked = ev.allDay;
+      if (ev.allDay) {
+        $("#f-enddate").value = ctx.helpers.ymd(ctx.helpers.addDays(ev.end, -1)); // Google's all-day end is the day after
+        if ($("#f-enddate").value < $("#f-date").value) $("#f-enddate").value = $("#f-date").value;
+        setTime("start", 9, 0);
+        setTime("end", 10, 0);
+      } else {
+        setTime("start", ev.start.getHours(), ev.start.getMinutes());
+        setTime("end", ev.end.getHours(), ev.end.getMinutes());
+      }
+    } else {
+      const now = new Date();
+      const startH = sameDayAs(date, now) ? Math.min(now.getHours() + 1, 23) : 9;
+      setTime("start", startH, 0);
+      setTime("end", Math.min(startH + 1, 23), startH === 23 ? 45 : 0);
+    }
     syncAllDay();
   }
   dlg.showModal();
@@ -144,7 +171,15 @@ function setTime(which, h, m) {
     box.querySelector('[data-part="h"]').value = String(h % 12);
     box.querySelector('[data-part="ap"]').value = h >= 12 ? "12" : "0";
   }
-  box.querySelector('[data-part="m"]').value = String(m - (m % 15));
+  // Keep odd minutes (e.g. 10:10) from events made elsewhere instead of rounding them.
+  const sel = box.querySelector('[data-part="m"]');
+  if (![...sel.options].some((o) => Number(o.value) === m)) {
+    const opt = new Option(String(m).padStart(2, "0"), String(m));
+    opt.dataset.extra = "1";
+    const after = [...sel.options].find((o) => Number(o.value) > m);
+    sel.insertBefore(opt, after || null);
+  }
+  sel.value = String(m);
 }
 
 function getTime(which) {
@@ -162,6 +197,7 @@ async function save() {
   if (!title) { err.textContent = "Please give the event a name."; $("#f-title").focus(); return; }
   const allDay = $("#f-allday").checked;
   const payload = {
+    id: editing ? editing.id : undefined,
     calendar: selectedCal,
     title,
     location: $("#f-loc").value.trim(),
@@ -177,7 +213,7 @@ async function save() {
   btn.textContent = "Saving…";
   err.textContent = "";
   try {
-    const res = await fetch("/api/events", {
+    const res = await fetch(editing ? "/api/events/update" : "/api/events", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify(payload),
@@ -188,11 +224,12 @@ async function save() {
       err.textContent = data.error || "Couldn't save. Please try again.";
       return;
     }
-    localStorage.setItem("openwall.lastCalendar", String(selectedCal));
+    if (!editing) localStorage.setItem("openwall.lastCalendar", String(selectedCal));
+    const wasEditing = Boolean(editing);
     $("#add-dialog").close();
     const calName = ctx.state.config.calendars[selectedCal]?.name || "calendar";
     const day = new Date(payload.date + "T12:00:00").toLocaleDateString([], { weekday: "short", month: "short", day: "numeric" });
-    ctx.toast(`Added “${title}” to ${calName} on ${day}`, "good");
+    ctx.toast(wasEditing ? `Saved changes to “${title}”` : `Added “${title}” to ${calName} on ${day}`, "good");
     ctx.reload();
   } catch (e) {
     err.textContent = "Can't reach the calendar server. Is it still running?";

@@ -5,7 +5,7 @@ A free, open-source wall calendar for any TV or monitor, built as an alternative
 - **Views:** month, week and a two-week schedule. A sidebar shows today, tomorrow and what's coming up.
 - **Calendars:** repeating events, moved and cancelled occurrences, all-day and multi-day events, and time zones are all handled.
 - **Tasks with colored check-offs:** shows today's and this week's Google Tasks. Tap one, pick who did it, and it's checked off in that person's color (see "Tasks").
-- **Add events from the wall:** tap **+ Add event** (or tap a day) and type with the big on-screen keyboard. Events save to Google Calendar, so they appear on everyone's phones within seconds. This needs a one-time Google setup (see "Adding events from the wall").
+- **Add events from the wall:** tap **+ Add event** (or tap a day) and type with the big on-screen keyboard. Events save to Google Calendar, so they appear on everyone's phones within seconds. **Tap an event** to see its details, edit it, or delete it. In month view, tap **+N more** to see everything on a busy day. Changes made on phones show up on the wall within about 2 minutes. This needs a one-time Google setup (see "Adding events from the wall").
 - **Weather:** optional, free, no API key (from Open-Meteo). Current conditions sit in the top bar. **Swipe left** (or tap the weather) for a full weather screen: hourly and 10-day forecasts, wind, humidity, UV, sunrise and sunset, plus US National Weather Service alerts. Swipe right to come back; it also returns by itself after 2 idle minutes.
 - **Offline:** if the internet drops, it keeps showing the last calendar it downloaded.
 - **Display:** dark, light or automatic day/night theme. It works with a touch screen, a mouse or a keyboard, and hides the mouse pointer when idle.
@@ -63,7 +63,7 @@ Then put the links in `config.json`:
 ]
 ```
 
-Changes made on your phone show up on the wall within about 10 minutes. Google itself can take a while (sometimes a few hours) to update its iCal feed.
+Changes made on your phone show up on the wall within about 10 minutes. Google itself can take a while (sometimes a few hours) to update its iCal feed. For changes within about 2 minutes, connect Google instead (next section).
 
 ## Adding events from the wall (Google Calendar)
 
@@ -156,11 +156,11 @@ Good to know:
 | `display.weekStartsOn` | `0` = Sunday, `1` = Monday. |
 | `display.use24Hour` | `true` for a 24-hour clock. |
 | `display.theme` | `"dark"`, `"light"` or `"auto"` (light 7am–7pm). |
-| `display.refreshMinutes` | How often to check for calendar changes. |
+| `display.refreshMinutes` | How often to check iCal links for changes (default 10). Google-connected calendars are checked every 2 minutes. |
 | `display.upcomingDays` | How many days the "Coming up" list covers. |
 | `display.nightlyReload` | Time the page refreshes itself each night to start fresh, like `"03:00"` (24-hour clock), or `"off"`. |
 | `display.language` | Optional language for dates on Linux / Raspberry Pi, for example `"en-US"` (Raspberry Pi OS defaults to UK English, which shows "16 December"). Takes effect the next time the calendar starts. |
-| `display.onScreenKeyboard` | `"auto"` (show the built-in keyboard on touch screens), `"always"` or `"off"`. |
+| `display.onScreenKeyboard` | `"auto"` (show the built-in keyboard on touch screens), `"always"` or `"off"`. Some touch monitors (for example the ViewSonic TD2230) also report themselves as a mouse, so `"auto"` hides the keyboard: use `"always"` on a wall screen. |
 | `calendars[].googleCalendarId` | Lets you add events to this calendar from the wall, and reads it straight from Google so changes show within minutes. Use `"primary"` for your own main calendar. |
 | `people` | Names and colors for checking off tasks (see "Tasks"). |
 | `tasks.list` | Which Google Tasks list to show. Remove `tasks` to hide the section. |

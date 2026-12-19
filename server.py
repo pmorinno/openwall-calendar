@@ -37,6 +37,7 @@ EXAMPLE_CONFIG_PATH = os.path.join(ROOT, "config.example.json")
 # Don't hit the calendar providers more often than this, however many screens
 # or reloads ask.
 MIN_FETCH_SECONDS = 120
+GOOGLE_FETCH_SECONDS = 60  # Google API: changes made on phones show up within about 2 minutes
 
 _lock = threading.Lock()
 _memory_cache = {}  # key -> (fetched_at, text)
@@ -82,12 +83,12 @@ def _cache_file(key):
     return os.path.join(CACHE_DIR, hashlib.sha256(key.encode()).hexdigest()[:24] + ".cache")
 
 
-def fetch_cached(key, loader):
+def fetch_cached(key, loader, max_age=MIN_FETCH_SECONDS):
     """Return (text, status) using memory cache, then network, then disk cache."""
     now = time.time()
     with _lock:
         hit = _memory_cache.get(key)
-    if hit and now - hit[0] < MIN_FETCH_SECONDS:
+    if hit and now - hit[0] < max_age:
         return hit[1], "ok"
     try:
         text = loader()
@@ -137,7 +138,7 @@ def load_google(cfg, cal, day_from, day_to):
     now = time.time()
     with _lock:
         hit = _google_cache.get(cal_id)
-    if hit and now - hit[0] < MIN_FETCH_SECONDS and hit[1] <= day_from and hit[2] >= day_to:
+    if hit and now - hit[0] < GOOGLE_FETCH_SECONDS and hit[1] <= day_from and hit[2] >= day_to:
         return hit[3], "ok"
     try:
         events = GOOGLE.list_events(cfg, cal_id, day_from + "T00:00:00Z", day_to + "T00:00:00Z")
@@ -159,7 +160,7 @@ def load_google(cfg, cal, day_from, day_to):
     return events, "ok"
 
 
-def load_calendar(cal):
+def load_calendar(cal, cfg=None):
     if cal.get("file"):
         path = cal["file"]
         if not os.path.isabs(path):
@@ -169,7 +170,13 @@ def load_calendar(cal):
     url = (cal.get("url") or "").strip()
     if not url or "PASTE" in url.upper():
         return None, "error: no url set"
-    return fetch_cached("ics:" + url, lambda: _http_get(url))
+    # iCal links change slowly (Google's lag hours), so fetch them at most every refreshMinutes.
+    minutes = ((cfg or {}).get("display") or {}).get("refreshMinutes") or 10
+    try:
+        max_age = max(MIN_FETCH_SECONDS, float(minutes) * 60 - 30)
+    except (TypeError, ValueError):
+        max_age = 570
+    return fetch_cached("ics:" + url, lambda: _http_get(url), max_age)
 
 
 def load_weather(cfg):
@@ -236,9 +243,10 @@ GOOGLE = GoogleCalendar(ROOT, _ssl_context)
 
 # ---------- Google Tasks ----------
 # Who finished a task is written as the last line of the task's notes, so it
-# shows on phones too and survives restarts:  "✓ Done by Kelsey"
+# shows on phones too and survives restarts:  "✓ Done by Sam"
 DONE_LINE = re.compile(r"^\u2713 Done by (.+)$")
 TASK_ID = re.compile(r"^[A-Za-z0-9_\-]{1,200}$")
+EVENT_ID = re.compile(r"^[A-Za-z0-9_\-]{1,1024}$")
 TASKS_FETCH_SECONDS = 60
 _tasks_state = {"at": 0, "data": None, "list_ids": {}}
 
@@ -392,7 +400,7 @@ class Handler(SimpleHTTPRequestHandler):
                 if events is None:
                     if cal.get("url") or cal.get("file"):
                         try:
-                            text, status = load_calendar(cal)
+                            text, status = load_calendar(cal, cfg)
                         except Exception as exc:
                             text, status = None, "error: " + str(exc)
                     elif cal.get("googleCalendarId") and last_google_copy(cal) is not None:
@@ -483,12 +491,14 @@ class Handler(SimpleHTTPRequestHandler):
 
     def do_POST(self):
         path = urllib.parse.urlparse(self.path).path
-        if path not in ("/api/events", "/api/tasks", "/api/tasks/done"):
+        if path not in ("/api/events", "/api/events/update", "/api/events/delete", "/api/tasks", "/api/tasks/done"):
             return self._json({"error": "Not found"}, 404)
         if not self._request_is_ours():
             return self._json({"error": "Request refused"}, 403)
         if path.startswith("/api/tasks"):
             return self._post_task(path)
+        if path == "/api/events/delete":
+            return self._delete_event()
         try:
             length = int(self.headers.get("Content-Length") or 0)
             if length <= 0 or length > 20000:
@@ -500,10 +510,18 @@ class Handler(SimpleHTTPRequestHandler):
             if not isinstance(idx, int) or not (0 <= idx < len(cals)) or not cals[idx].get("googleCalendarId"):
                 raise ValueError("Pick a calendar to add the event to.")
             body = build_event(payload)
+            editing = path == "/api/events/update"
+            if editing and not (isinstance(payload.get("id"), str) and EVENT_ID.match(payload["id"])):
+                raise ValueError("Unknown event.")
         except (ValueError, ConfigError) as exc:
             return self._json({"error": str(exc)}, 400)
         try:
             cal_id = cals[idx]["googleCalendarId"]
+            if editing:
+                GOOGLE.update_event(cfg, cal_id, payload["id"], body)
+                forget_google(cal_id)
+                sys.stderr.write("Changed an event on %s\n" % cals[idx].get("name"))
+                return self._json({"ok": True})
             created = GOOGLE.insert_event(cfg, cal_id, body)
         except NeedsSignIn as exc:
             return self._json({"error": str(exc), "needsSignIn": True}, 401)
@@ -512,6 +530,29 @@ class Handler(SimpleHTTPRequestHandler):
         forget_google(cal_id)
         sys.stderr.write("Added event %r to %s\n" % (body.get("summary"), cals[idx].get("name")))
         return self._json({"ok": True, "id": created.get("id"), "link": created.get("htmlLink")})
+
+    def _delete_event(self):
+        try:
+            payload = self._read_json()
+            cfg = load_config()
+            cals = cfg.get("calendars", [])
+            idx, event_id = payload.get("calendar"), payload.get("id")
+            if not isinstance(idx, int) or not (0 <= idx < len(cals)) or not cals[idx].get("googleCalendarId"):
+                raise ValueError("That event's calendar can't be changed from the wall.")
+            if not isinstance(event_id, str) or not EVENT_ID.match(event_id):
+                raise ValueError("Unknown event.")
+        except (ValueError, ConfigError) as exc:
+            return self._json({"error": str(exc)}, 400)
+        cal_id = cals[idx]["googleCalendarId"]
+        try:
+            GOOGLE.delete_event(cfg, cal_id, event_id)
+        except NeedsSignIn as exc:
+            return self._json({"error": str(exc), "needsSignIn": True}, 401)
+        except (GoogleError, OSError) as exc:
+            return self._json({"error": "Couldn't delete it in Google: %s" % exc}, 502)
+        forget_google(cal_id)
+        sys.stderr.write("Deleted an event from %s\n" % cals[idx].get("name"))
+        return self._json({"ok": True})
 
     def _post_task(self, path):
         try:

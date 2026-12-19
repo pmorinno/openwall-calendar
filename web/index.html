@@ -107,6 +107,7 @@
           <div class="field">Calendar
             <div id="f-cals" class="cal-pick"></div>
           </div>
+          <p id="f-note" class="f-note" hidden></p>
         </div>
         <div class="add-col">
           <div class="field">Day
@@ -129,6 +130,35 @@
       </div>
     </form>
     <div id="osk" class="osk" hidden></div>
+  </dialog>
+
+  <dialog id="event-dialog" class="small-dialog event-dialog" aria-labelledby="ev-title">
+    <div class="ev-cal"><i id="ev-dot"></i><span id="ev-calname"></span></div>
+    <h2 id="ev-title"></h2>
+    <p id="ev-when" class="ev-when"></p>
+    <p id="ev-loc" class="ev-loc"></p>
+    <p id="ev-note" class="ev-note" hidden></p>
+    <div id="ev-actions" class="ev-actions">
+      <button type="button" id="ev-delete" class="big danger">Delete</button>
+      <button type="button" id="ev-edit" class="big accent">Edit</button>
+      <button type="button" id="ev-close" class="big" autofocus>Close</button>
+    </div>
+    <div id="ev-confirm" class="ev-confirm" hidden>
+      <p id="ev-question" class="ev-question"></p>
+      <div class="ev-actions">
+        <button type="button" id="ev-yes" class="big danger">Yes, delete</button>
+        <button type="button" id="ev-keep" class="big">Keep it</button>
+      </div>
+    </div>
+  </dialog>
+
+  <dialog id="day-dialog" class="small-dialog day-dialog" aria-labelledby="day-title">
+    <h2 id="day-title"></h2>
+    <ul id="day-list" class="agenda-list day-list"></ul>
+    <div class="ev-actions">
+      <button type="button" id="day-add" class="big accent">+ Add event</button>
+      <button type="button" id="day-close" class="big" autofocus>Close</button>
+    </div>
   </dialog>
 
   <dialog id="who-dialog" class="small-dialog" aria-labelledby="who-question">

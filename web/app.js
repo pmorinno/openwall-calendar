@@ -6,6 +6,7 @@ import ICAL from "./vendor/ical.min.js";
 import { setupAddEvent, addEventOpen, openAddEvent } from "./add-event.js";
 import { setupTasks, loadTasks, renderTasks } from "./tasks.js";
 import { setupWeather, loadWeather, weatherPageOpen, showPage } from "./weather.js";
+import { setupEventDetails, openEventDetails } from "./event-details.js";
 
 const DAY = 86400000;
 const $ = (sel) => document.querySelector(sel);
@@ -121,12 +122,13 @@ function parseCalendar(cal, from, to) {
 }
 
 // Events that came straight from Google's API (already expanded by Google).
-function fromGoogle(cal, from, to) {
+function fromGoogle(cal, from, to, calIndex) {
   return cal.events.map((e) => {
     const start = e.allDay ? parseYmd(e.start) : new Date(e.start);
     let end = e.allDay ? parseYmd(e.end) : new Date(e.end);
     if (end <= start) end = e.allDay ? addDays(start, 1) : start;
-    return { title: e.title, location: e.location || "", start, end, allDay: e.allDay, color: cal.color, calendar: cal.name };
+    return { title: e.title, location: e.location || "", start, end, allDay: e.allDay, color: cal.color, calendar: cal.name,
+      id: e.id || "", recurring: !!e.recurring, calIndex };
   }).filter((e) => e.start < to && (e.end > from || e.start >= from));
 }
 
@@ -139,13 +141,15 @@ function loadRange() {
 function rebuildEvents() {
   const { from, to } = fetchRange();
   const all = [];
+  state.calendars.forEach((cal, i) => cal.index = i);
   for (const cal of state.calendars) {
-    if (cal.events) { all.push(...fromGoogle(cal, from, to)); continue; }
+    if (cal.events) { all.push(...fromGoogle(cal, from, to, cal.index)); continue; }
     if (!cal.ics) continue;
     try { all.push(...parseCalendar(cal, from, to)); }
     catch (e) { cal.status = "error: could not read calendar"; console.error(cal.name, e); }
   }
   all.sort((a, b) => (b.allDay - a.allDay) || (a.start - b.start) || a.title.localeCompare(b.title));
+  all.forEach((ev, i) => { ev.key = i; });
   state.events = all;
   state.range = { from, to };
 }
@@ -186,8 +190,8 @@ async function loadCalendars() {
 
 // ---------- rendering ----------
 function chip(ev) {
-  if (ev.allDay) return `<div class="chip allday" style="background:${esc(ev.color)}" title="${esc(ev.title)}">${esc(ev.title)}</div>`;
-  return `<div class="chip timed" title="${esc(ev.title)}"><i class="dot" style="background:${esc(ev.color)}"></i><span class="t">${fmtTime(ev.start)}</span><span>${esc(ev.title)}</span></div>`;
+  if (ev.allDay) return `<div class="chip allday" data-ev="${ev.key}" style="background:${esc(ev.color)}" title="${esc(ev.title)}">${esc(ev.title)}</div>`;
+  return `<div class="chip timed" data-ev="${ev.key}" title="${esc(ev.title)}"><i class="dot" style="background:${esc(ev.color)}"></i><span class="t">${fmtTime(ev.start)}</span><span>${esc(ev.title)}</span></div>`;
 }
 
 function renderMonth() {
@@ -217,7 +221,7 @@ function renderMonth() {
       while (box.scrollHeight > box.clientHeight && kids.length > 1) { kids.pop().remove(); hidden++; }
       if (hidden) {
         kids.pop().remove(); hidden++;
-        box.insertAdjacentHTML("beforeend", `<div class="more">+${hidden} more</div>`);
+        box.insertAdjacentHTML("beforeend", `<div class="more" data-more="${box.parentElement.dataset.date}">+${hidden} more</div>`);
       }
     }
   });
@@ -230,8 +234,8 @@ function renderWeek() {
   for (let i = 0; i < 7; i++) {
     const day = addDays(start, i);
     const evs = eventsOn(day).map((ev) => ev.allDay
-      ? `<div class="ev allday" style="background:${esc(ev.color)}">${esc(ev.title)}</div>`
-      : `<div class="ev${ev.end < now ? " past" : ""}" style="border-color:${esc(ev.color)}"><span class="t">${fmtTime(ev.start)} – ${fmtTime(ev.end)}</span>${esc(ev.title)}</div>`);
+      ? `<div class="ev allday" data-ev="${ev.key}" style="background:${esc(ev.color)}">${esc(ev.title)}</div>`
+      : `<div class="ev${ev.end < now ? " past" : ""}" data-ev="${ev.key}" style="border-color:${esc(ev.color)}"><span class="t">${fmtTime(ev.start)} – ${fmtTime(ev.end)}</span>${esc(ev.title)}</div>`);
     html += `<div class="col${sameDay(day, state.today) ? " today" : ""}" data-date="${ymd(day)}">
       <div class="col-head"><span class="dname">${day.toLocaleDateString([], { weekday: "short" })}</span><span class="dnum">${day.getDate()}</span></div>
       ${evs.join("") || ""}</div>`;
@@ -250,7 +254,7 @@ function agendaItems(evs, now, opts = {}) {
     const past = !ev.allDay && ev.end < now;
     const live = !ev.allDay && ev.start <= now && ev.end > now;
     const when = ev.allDay ? "All day" : (live ? "Now" : fmtTime(ev.start));
-    return `<li class="${past ? "past" : ""}${live ? " now" : ""}"><i class="bar" style="background:${esc(ev.color)}"></i>
+    return `<li class="${past ? "past" : ""}${live ? " now" : ""}" data-ev="${ev.key}"><i class="bar" style="background:${esc(ev.color)}"></i>
       <span class="when">${when}</span><span class="what">${esc(ev.title)}${ev.location && !opts.compact ? `<span class="loc">${esc(ev.location)}</span>` : ""}</span></li>`;
   }).join("");
 }
@@ -408,7 +412,21 @@ function wireControls() {
   // Tap a day (month or week view) to add an event on it.
   const canAdd = state.config.calendars.some((c) => c.writable);
   document.body.classList.toggle("can-add", canAdd);
+  // Tap an event for its details (and Delete); tap empty space on a day to add one.
+  const tapEvent = (e) => {
+    const el = e.target.closest("[data-ev]");
+    const ev = el && state.events[Number(el.dataset.ev)];
+    if (!ev) return false;
+    touch();
+    openEventDetails(ev);
+    return true;
+  };
+  document.querySelector(".sidebar").addEventListener("click", tapEvent);
+  wireDayList(canAdd, touch);
   $("#view").addEventListener("click", (e) => {
+    const more = e.target.closest("[data-more]");
+    if (more) { touch(); openDayList(parseYmd(more.dataset.more)); return; }
+    if (tapEvent(e)) return;
     if (!canAdd) return;
     const cell = e.target.closest("[data-date]");
     if (cell) { touch(); openAddEvent(parseYmd(cell.dataset.date)); }
@@ -424,6 +442,30 @@ function wireControls() {
     hideTimer = setTimeout(() => { document.body.style.cursor = "none"; }, 3000);
   });
   window.addEventListener("resize", () => render());
+}
+
+// "+N more" in month view: every event that day in a list; tap one for details, or add one.
+let dayListDate = null;
+function openDayList(day) {
+  dayListDate = day;
+  $("#day-title").textContent = day.toLocaleDateString([], { weekday: "long", month: "long", day: "numeric" });
+  $("#day-list").innerHTML = agendaItems(eventsOn(day), new Date());
+  $("#day-dialog").showModal();
+}
+function wireDayList(canAdd, touch) {
+  const dlg = $("#day-dialog");
+  $("#day-add").hidden = !canAdd;
+  $("#day-close").onclick = () => dlg.close();
+  $("#day-add").onclick = () => { dlg.close(); openAddEvent(dayListDate); };
+  dlg.addEventListener("click", (e) => {
+    if (e.target === dlg) { dlg.close(); return; }
+    const el = e.target.closest("[data-ev]");
+    const ev = el && state.events[Number(el.dataset.ev)];
+    if (!ev) return;
+    touch();
+    dlg.close();
+    openEventDetails(ev);
+  });
 }
 
 function startRotation() {
@@ -451,6 +493,7 @@ async function main() {
   const helpers = { addDays, startOfDay, ymd, sameDay, startOfWeek };
   setupAddEvent({ state, reload: loadCalendars, toast: showToast, helpers });
   setupTasks({ state, toast: showToast, helpers });
+  setupEventDetails({ state, reload: loadCalendars, toast: showToast, helpers: { esc, fmtTime } });
   setupWeather({ esc, fmtTime, ymd, touch: () => { state.lastInteraction = Date.now(); } }, !!state.config.weatherEnabled);
   wireControls();
   if (new URLSearchParams(location.search).has("connected")) {
@@ -465,7 +508,9 @@ async function main() {
   loadWeather();
   setInterval(loadTasks, 2 * 60000);
   const mins = Math.max(2, state.config.display?.refreshMinutes || 10);
-  setInterval(loadCalendars, mins * 60000);
+  // Google calendars come straight from Google's API, so check them often (phone changes show within ~2 minutes).
+  const hasGoogle = state.config.calendars.some((c) => c.writable);
+  setInterval(loadCalendars, (hasGoogle ? 2 : mins) * 60000);
   setInterval(loadWeather, 30 * 60000);
   startRotation();
 }

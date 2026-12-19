@@ -194,6 +194,28 @@ class GoogleCalendar:
     def insert_event(self, cfg, calendar_id, body):
         return self._api("POST", "/calendars/%s/events" % urllib.parse.quote(calendar_id, safe=""), cfg, body)
 
+    def update_event(self, cfg, calendar_id, event_id, changes):
+        """Change name, place and time only: fetch the event, edit those fields, and send it back whole,
+        so notes, guests and reminders added on phones are kept. Repeating: just this occurrence."""
+        path = "/calendars/%s/events/%s" % (urllib.parse.quote(calendar_id, safe=""), urllib.parse.quote(event_id, safe=""))
+        try:
+            ev = self._api("GET", path, cfg)
+        except GoogleError as exc:
+            if "can't find" in str(exc) or "error 410" in str(exc):
+                raise GoogleError("That event no longer exists. It may have been deleted on a phone.")
+            raise
+        if ev.get("status") == "cancelled":
+            raise GoogleError("That event no longer exists. It may have been deleted on a phone.")
+        ev["summary"] = changes["summary"]
+        ev["location"] = changes.get("location", "")
+        ev["start"], ev["end"] = changes["start"], changes["end"]
+        return self._api("PUT", path, cfg, ev)
+
+    def delete_event(self, cfg, calendar_id, event_id):
+        """Delete one event (for a repeating event, just this occurrence). Already gone counts as done."""
+        self._api("DELETE", "/calendars/%s/events/%s" % (urllib.parse.quote(calendar_id, safe=""),
+                  urllib.parse.quote(event_id, safe="")), cfg, missing_ok=True)
+
     # ---------- Google Tasks ----------
     def find_task_list(self, cfg, wanted):
         """Turn a list name from config.json (or "@default" for My Tasks) into Google's list id."""
@@ -261,7 +283,7 @@ class GoogleCalendar:
                 raise TasksOff("Tasks permission wasn't granted: reconnect Google and tick the Tasks box.")
             raise
 
-    def _api(self, method, path, cfg, body=None, retry=True, base=None):
+    def _api(self, method, path, cfg, body=None, retry=True, base=None, missing_ok=False):
         token = self.access_token(cfg)
         data = json.dumps(body).encode() if body is not None else None
         req = urllib.request.Request((base or API_URL) + path, data=data, method=method, headers={
@@ -277,7 +299,9 @@ class GoogleCalendar:
             if exc.code == 401 and retry:  # access token revoked early: refresh once
                 with self._lock:
                     self._access = None
-                return self._api(method, path, cfg, body, retry=False, base=base)
+                return self._api(method, path, cfg, body, retry=False, base=base, missing_ok=missing_ok)
+            if missing_ok and exc.code in (404, 410):
+                return {}
             if base == TASKS_URL:
                 if exc.code == 404:
                     raise GoogleError("That task no longer exists. It may have been deleted on a phone.")
@@ -315,10 +339,12 @@ def _simplify(ev):
         return None
     start, end = ev.get("start") or {}, ev.get("end") or {}
     if "date" in start:
-        return {"title": ev.get("summary") or "(No title)", "location": ev.get("location", ""),
+        return {"id": ev.get("id", ""), "recurring": bool(ev.get("recurringEventId")),
+                "title": ev.get("summary") or "(No title)", "location": ev.get("location", ""),
                 "allDay": True, "start": start["date"], "end": end.get("date") or start["date"]}
     if "dateTime" in start:
-        return {"title": ev.get("summary") or "(No title)", "location": ev.get("location", ""),
+        return {"id": ev.get("id", ""), "recurring": bool(ev.get("recurringEventId")),
+                "title": ev.get("summary") or "(No title)", "location": ev.get("location", ""),
                 "allDay": False, "start": start["dateTime"], "end": end.get("dateTime") or start["dateTime"]}
     return None
 
